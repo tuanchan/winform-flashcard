@@ -1,4 +1,6 @@
 // Dashboard statistics and chart rendering
+let srsManagerData = null;
+const srsExpandedCourseIds = new Set();
 
 window.showStatistics = function () {
     const screen = document.getElementById("dashboardScreen");
@@ -39,6 +41,269 @@ window.applyDashboardStats = function (stats) {
     renderStatusGauges(stats.rates);
     renderHardCoursesChart(stats.topHardCourses);
 };
+
+window.reviewDueTodayFlashcards = function (courseId) {
+    sendToBackend("reviewDueTodayFlashcards", courseId ? { courseId } : {});
+};
+
+window.reviewDueTodayQuiz = function (courseId) {
+    sendToBackend("reviewDueTodayQuiz", courseId ? { courseId } : {});
+};
+
+window.toggleSrsReviewMenu = function (event, courseId) {
+    event?.stopPropagation();
+    const trigger = event?.currentTarget;
+    const targetMenu = trigger?.closest(".srs-review-menu")
+        || document.querySelector(`.srs-review-menu[data-course-id="${cssEscapeValue(courseId)}"]`);
+
+    document.querySelectorAll(".srs-review-menu.open").forEach(menu => {
+        if (menu !== targetMenu) menu.classList.remove("open");
+    });
+
+    if (!targetMenu || !trigger) return;
+
+    const willOpen = !targetMenu.classList.contains("open");
+    targetMenu.classList.toggle("open", willOpen);
+
+    if (willOpen) {
+        const rect = trigger.getBoundingClientRect();
+        const menuWidth = 132;
+        const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
+        const top = Math.min(window.innerHeight - 84, rect.bottom + 6);
+        targetMenu.style.setProperty("--srs-menu-left", `${left}px`);
+        targetMenu.style.setProperty("--srs-menu-top", `${top}px`);
+    }
+};
+
+window.applyDueReviewReminder = function (payload) {
+    // Reminder popup intentionally disabled; dashboard actions remain available.
+};
+
+window.dismissDueReminder = function () {
+};
+
+window.applySrsManagerData = function (data) {
+    srsManagerData = data || { courses: [], dueGroups: [], totalDue: 0 };
+    renderSrsManager();
+};
+
+window.renderSrsManager = function () {
+    const container = document.getElementById("srsDueGroups");
+    if (!container) return;
+
+    const data = srsManagerData || { courses: [] };
+    const query = (document.getElementById("srsManagerSearch")?.value || "").trim().toLowerCase();
+    const dueOnly = !!document.getElementById("srsManagerDueOnly")?.checked;
+
+    const courses = (data.courses || []).map(course => {
+        let cards = Array.isArray(course.cards) ? course.cards : [];
+        if (dueOnly) {
+            cards = cards.filter(card => !!card.due);
+        } else {
+            cards = cards.filter(card => !!card.reviewed);
+        }
+        if (query) {
+            cards = cards.filter(card =>
+                String(course.title || "").toLowerCase().includes(query) ||
+                String(card.term || "").toLowerCase().includes(query) ||
+                String(card.definition || "").toLowerCase().includes(query) ||
+                String(card.pinyin || "").toLowerCase().includes(query)
+            );
+        }
+        return { ...course, cards };
+    }).filter(course => course.cards.length > 0);
+
+    if (!courses.length) {
+        container.innerHTML = `<div class="srs-manager-empty">Không có thẻ phù hợp.</div>`;
+        return;
+    }
+
+    container.innerHTML = courses.map(course => {
+        const expanded = srsExpandedCourseIds.has(course.id);
+        return `
+        <section class="srs-course-block ${expanded ? "open" : ""}" data-course-id="${escapeHtml(course.id)}">
+            <div class="srs-course-head">
+                <button class="srs-course-toggle" type="button" onclick="toggleSrsCourse('${escapeJsAttr(course.id)}')">
+                    <span class="srs-course-caret">${expanded ? "▾" : "▸"}</span>
+                    <span>
+                    <div class="srs-course-title">${escapeHtml(course.title)}</div>
+                    <div class="srs-course-meta">${course.total || 0} thẻ · ${course.reviewed || 0} đã ôn · ${course.due || 0} đến hạn</div>
+                    </span>
+                </button>
+                <div class="srs-course-tools">
+                    <input id="${srsCourseInputId(course.id)}_level" type="number" min="0" max="7" value="1" title="Level áp dụng">
+                    <input id="${srsCourseInputId(course.id)}_due" type="date" value="${todayInputValue()}" title="Ngày đến hạn">
+                    <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayFlashcards('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Ôn riêng</button>
+                    <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayQuiz('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Ki\u1ec3m tra</button>
+                    <button class="btn srs-action-btn" type="button" onclick="saveSrsCourse('${escapeJsAttr(course.id)}','${srsCourseInputId(course.id)}')">SRS cả học phần</button>
+                    <button class="btn srs-action-btn" type="button" onclick="clearSrsCourse('${escapeJsAttr(course.id)}')">Xóa SRS học phần</button>
+                </div>
+            </div>
+            <div class="srs-card-list">
+                ${course.cards.map(card => renderSrsCard(course, card)).join("")}
+            </div>
+        </section>
+    `;
+    }).join("");
+};
+
+function enhanceSrsReviewMenus() {
+    document.querySelectorAll(".srs-course-block").forEach(block => {
+        const courseId = block.dataset.courseId || "";
+        const tools = block.querySelector(".srs-course-tools");
+        if (!tools || tools.querySelector(".srs-review-menu")) return;
+
+        const oldButton = Array.from(tools.querySelectorAll("button"))
+            .find(button => (button.getAttribute("onclick") || "").includes("reviewDueTodayFlashcards"));
+        if (!oldButton) return;
+
+        const menu = document.createElement("div");
+        menu.className = "srs-review-menu";
+        menu.dataset.courseId = courseId;
+
+        const trigger = oldButton.cloneNode(true);
+        trigger.removeAttribute("onclick");
+        trigger.addEventListener("click", event => toggleSrsReviewMenu(event, courseId));
+
+        const options = document.createElement("div");
+        options.className = "srs-review-options";
+
+        const flashcardButton = document.createElement("button");
+        flashcardButton.type = "button";
+        flashcardButton.textContent = "Học thẻ";
+        flashcardButton.addEventListener("click", () => reviewDueTodayFlashcards(courseId));
+
+        const quizButton = document.createElement("button");
+        quizButton.type = "button";
+        quizButton.textContent = "Kiểm tra";
+        quizButton.addEventListener("click", () => reviewDueTodayQuiz(courseId));
+
+        options.append(flashcardButton, quizButton);
+        menu.append(trigger, options);
+        oldButton.replaceWith(menu);
+    });
+}
+
+document.addEventListener("click", () => {
+    document.querySelectorAll(".srs-review-menu.open")
+        .forEach(menu => menu.classList.remove("open"));
+});
+
+window.toggleSrsCourse = function (courseId) {
+    const willOpen = !srsExpandedCourseIds.has(courseId);
+    if (srsExpandedCourseIds.has(courseId)) {
+        srsExpandedCourseIds.delete(courseId);
+    } else {
+        srsExpandedCourseIds.add(courseId);
+    }
+    renderSrsManager();
+    if (willOpen) {
+        requestAnimationFrame(() => {
+            document.querySelector(`.srs-course-block[data-course-id="${cssEscapeValue(courseId)}"]`)
+                ?.scrollIntoView({ block: "nearest" });
+        });
+    }
+};
+
+function renderSrsCard(course, card) {
+    const id = srsInputId(course.id, card.key);
+    return `
+        <article class="srs-card-row ${card.due ? "due" : ""}">
+            <div class="srs-card-main">
+                <div class="srs-card-term">${escapeHtml(card.term)}</div>
+                <div class="srs-card-def">${escapeHtml(card.definition)}</div>
+                ${card.pinyin ? `<div class="srs-card-pinyin">${escapeHtml(card.pinyin)}</div>` : ""}
+            </div>
+            <div class="srs-card-controls">
+                <label>Lv
+                    <input id="${id}_level" type="number" min="0" max="7" value="${Number(card.level || 0)}">
+                </label>
+                <label>Đến hạn
+                    <input id="${id}_due" type="date" value="${escapeHtml(card.dueDate || "")}">
+                </label>
+                <label>Lượt ôn
+                    <input id="${id}_reviews" type="number" min="0" value="${Number(card.reviewCount || 0)}">
+                </label>
+                <label>Sai
+                    <input id="${id}_lapses" type="number" min="0" value="${Number(card.lapseCount || 0)}">
+                </label>
+            </div>
+            <div class="srs-card-actions">
+                <button class="btn srs-action-btn" type="button" onclick="saveSrsCard('${escapeJsAttr(course.id)}','${escapeJsAttr(card.key)}','${id}')">Lưu SRS</button>
+                <button class="btn srs-action-btn" type="button" onclick="clearSrsCard('${escapeJsAttr(course.id)}','${escapeJsAttr(card.key)}')">Xóa SRS</button>
+                <button class="btn srs-danger-btn" type="button" onclick="deleteSrsCard('${escapeJsAttr(course.id)}','${escapeJsAttr(card.key)}')">Xóa từ</button>
+            </div>
+        </article>
+    `;
+}
+
+function saveSrsCard(courseId, cardKey, id) {
+    sendToBackend("updateSrsCard", {
+        courseId,
+        cardKey,
+        level: Number(document.getElementById(`${id}_level`)?.value || 0),
+        dueDate: document.getElementById(`${id}_due`)?.value || "",
+        reviewCount: Number(document.getElementById(`${id}_reviews`)?.value || 0),
+        lapseCount: Number(document.getElementById(`${id}_lapses`)?.value || 0)
+    });
+}
+
+function saveSrsCourse(courseId, id) {
+    if (!confirm("Áp dụng SRS này cho toàn bộ từ vựng trong học phần?")) return;
+    sendToBackend("updateSrsCourse", {
+        courseId,
+        level: Number(document.getElementById(`${id}_level`)?.value || 1),
+        dueDate: document.getElementById(`${id}_due`)?.value || todayInputValue(),
+        reviewCount: 1,
+        lapseCount: 0
+    });
+}
+
+function clearSrsCard(courseId, cardKey) {
+    if (!confirm("Xóa SRS của từ vựng này? Từ vẫn còn trong học phần.")) return;
+    sendToBackend("clearSrsCard", { courseId, cardKey });
+}
+
+function clearSrsCourse(courseId) {
+    if (!confirm("Xóa toàn bộ SRS của học phần này? Từ vựng vẫn được giữ lại.")) return;
+    sendToBackend("clearSrsCourse", { courseId });
+}
+
+function deleteSrsCard(courseId, cardKey) {
+    if (!confirm("Xóa hẳn từ vựng này khỏi học phần?")) return;
+    sendToBackend("deleteSrsCard", { courseId, cardKey });
+}
+
+function srsInputId(courseId, cardKey) {
+    return "srs_" + btoa(unescape(encodeURIComponent(`${courseId}:${cardKey}`)))
+        .replace(/[^a-zA-Z0-9]/g, "");
+}
+
+function srsCourseInputId(courseId) {
+    return "srsc_" + btoa(unescape(encodeURIComponent(courseId || "")))
+        .replace(/[^a-zA-Z0-9]/g, "");
+}
+
+function todayInputValue() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+function escapeJsAttr(str) {
+    return String(str || "")
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "\\'")
+        .replace(/\n/g, "\\n")
+        .replace(/\r/g, "");
+}
+
+function cssEscapeValue(value) {
+    if (window.CSS && typeof window.CSS.escape === "function") return window.CSS.escape(value);
+    return String(value || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
 
 function renderSrsDistribution(srsDistribution) {
     const srsBarList = document.getElementById("srsBarList");

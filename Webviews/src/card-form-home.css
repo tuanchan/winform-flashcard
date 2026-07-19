@@ -69,17 +69,25 @@ body.writing-mode {
     padding: 0 !important;
     display: inline-grid !important;
     place-items: center;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #8e92a2 !important;
+    transition: color 0.15s ease;
+}
+
+.writing-settings-toggle:hover {
+    color: #ffffff !important;
+    background: transparent !important;
 }
 
 .writing-settings-toggle[aria-pressed="true"] {
-    background: rgba(94, 129, 215, .32) !important;
-    color: #fff !important;
+    background: transparent !important;
+    color: #ffffff !important;
 }
 
 .writing-options-head {
-    display: flex;
-    justify-content: flex-end;
-    min-height: 36px;
+    display: none;
 }
 
 .writing-settings-show {
@@ -92,12 +100,12 @@ body.writing-mode {
 
 .writing-options,
 .writing-workspace {
-    padding: 16px;
-    border: 1px solid rgba(77, 91, 129, .64);
+    padding: 20px;
+    border: 1px solid #1f2026;
     border-radius: 8px;
-    background: rgba(15, 23, 42, .72);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 18px 42px rgba(0, 0, 0, .24);
+    background: #0b0c0f;
+    backdrop-filter: none;
+    box-shadow: none;
 }
 
 .writing-options {
@@ -109,7 +117,7 @@ body.writing-mode {
     overflow: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 20px;
 }
 
 .writing-modal.settings-collapsed .writing-options {
@@ -126,26 +134,200 @@ body.writing-mode {
     overflow: auto;
 }
 
-.source-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+.writing-practice-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+
+.writing-modal.settings-collapsed .writing-practice-tabs {
+    display: flex;
+}
+
+.writing-practice-tabs .writing-settings-show {
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    padding: 0 !important;
+    flex: none;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #8e92a2 !important;
+}
+
+.writing-practice-tabs .writing-settings-show:hover {
+    color: #ffffff !important;
+}
+
+.writing-practice-tab {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: #8e92a2;
+    font-weight: 950;
+    cursor: pointer;
+    transition: color 0.15s ease;
+    padding: 8px 0;
+    height: auto;
+    font-size: 14px;
+    text-align: center;
+}
+
+.writing-practice-tab:hover {
+    color: #ffffff;
+}
+
+.writing-practice-tab.active {
+    color: #ffffff;
+}
+
+.writing-dictation-panel {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border: 1px solid rgba(77, 91, 129, .64);
+    border-radius: 8px;
+    background: rgba(12, 18, 34, .58);
+    padding: 14px;
+    min-height: 88px;
+}
+
+.writing-modal.dictation-mode .writing-dictation-panel {
+    display: flex;
+}
+
+.writing-modal.dictation-mode .writing-source-field,
+.writing-modal.cloze-mode .writing-source-field {
+    display: none;
+}
+
+.writing-modal.cloze-mode .writing-answer-field {
+    display: none;
+}
+
+.writing-dictation-info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.writing-dictation-title {
+    color: #eef3ff;
+    font-size: 14px;
+    font-weight: 950;
+}
+
+.writing-dictation-sub {
+    color: #a8b6d6;
+    font-size: 12.5px;
+    font-weight: 800;
+    line-height: 1.45;
+}
+
+.writing-dictation-play {
+    min-width: 118px;
+    height: 40px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
     gap: 8px;
 }
 
-.tab {
-    height: 38px;
-    border: 1px solid rgba(77, 91, 129, .7);
+.writing-cloze-panel {
+    display: none;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid rgba(77, 91, 129, .64);
     border-radius: 8px;
-    background: rgba(36, 45, 68, .86);
-    color: #dbe6ff;
-    font-weight: 950;
-    cursor: pointer;
+    background: #000;
+    padding: 0;
+    color: #eef3ff;
 }
 
-.tab.active {
-    background: rgba(60, 73, 108, .95);
-    border-color: rgba(113, 133, 184, .85);
+.writing-modal.cloze-mode .writing-cloze-panel {
+    display: flex;
+    flex: 1 1 0%;
+    min-height: 260px;
+}
+
+.writing-cloze-text {
+    flex: 1 1 auto;
+    min-height: 160px;
+    overflow: auto;
+    border: 0;
+    border-radius: 8px;
+    background: #000;
+    padding: 16px 20px;
+    font: 850 15px/1.9 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    white-space: pre-wrap;
+}
+
+.writing-cloze-input {
+    height: 28px;
+    margin: 0 3px;
+    border: 0;
+    border-bottom: 2px solid rgba(191, 219, 254, .92);
+    border-radius: 0;
+    background: transparent;
+    color: #ffffff;
+    font: inherit;
+    font-weight: 950;
+    text-align: center;
+    outline: none;
+    caret-color: #ffffff;
+}
+
+.writing-cloze-input:focus {
+    border-bottom-color: #60a5fa;
+    box-shadow: 0 8px 12px -12px rgba(96, 165, 250, .95);
+}
+
+.source-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+
+.source-tabs .tab {
+    flex: 1;
+    height: 38px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: #8e92a2;
+    font-weight: 950;
+    font-size: 13px;
+    cursor: pointer;
+    transition: color 0.15s ease;
+    text-align: center;
+    padding: 0;
+}
+
+.source-tabs .tab:hover {
+    color: #ffffff;
+}
+
+.source-tabs .tab.active {
+    color: #ffffff;
     box-shadow: none;
+}
+
+.source-tabs .writing-settings-toggle {
+    flex: none;
+    margin-left: auto;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #8e92a2 !important;
+    transition: color 0.15s ease;
+}
+
+.source-tabs .writing-settings-toggle:hover {
+    color: #ffffff !important;
+    background: transparent !important;
 }
 
 .writing-field {
@@ -166,7 +348,7 @@ body.writing-mode {
     background: rgba(12, 18, 34, .88);
     color: #f8fbff;
     padding: 0 12px;
-    font: 850 13px "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+    font: 850 13px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
     outline: none;
 }
 
@@ -198,11 +380,13 @@ body.writing-mode {
 }
 
 #writingTopicWrap,
+#writingTenseWrap,
 .writing-voice-custom {
     display: none;
 }
 
 .writing-modal.topic-mode #writingTopicWrap,
+.writing-modal.tense-mode #writingTenseWrap,
 .writing-modal.custom-voice .writing-voice-custom {
     display: flex;
 }
@@ -245,18 +429,33 @@ body.writing-mode {
     opacity: .72;
 }
 
-.writing-import-actions,
+.writing-import-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-start;
+}
+
 .writing-import-panel-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
 }
 
-.writing-import-panel-actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+.writing-import-actions .btn {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #8e92a2 !important;
+    font-weight: 850;
+    padding: 6px 10px !important;
+    transition: color 0.15s ease;
 }
 
-.writing-import-actions .btn,
+.writing-import-actions .btn:hover {
+    color: #ffffff !important;
+    background: transparent !important;
+}
+
 .writing-import-panel-actions .btn {
     width: 100%;
 }
@@ -301,14 +500,51 @@ body:not(.dark-mode) .writing-import-panel {
     flex-shrink: 0;
 }
 
-.writing-workspace .text-field:first-child {
-    flex: 0 0 clamp(150px, 24vh, 230px);
-    min-height: 150px;
+.writing-workspace .writing-source-field {
+    height: 180px;
+    min-height: 100px;
+    flex: 0 0 auto;
 }
 
-.writing-workspace .text-field:nth-child(2) {
-    flex: 0 0 clamp(190px, 30vh, 300px);
-    min-height: 190px;
+.writing-workspace .writing-answer-field {
+    flex: 1 1 0%;
+    min-height: 120px;
+}
+
+/* Custom resizer for writing workspace */
+.workspace-resizer {
+    height: 10px;
+    margin: -3px 0;
+    cursor: ns-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    z-index: 10;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.workspace-resizer::after {
+    content: "";
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.15);
+    transition: all 0.2s ease;
+}
+
+.workspace-resizer:hover::after,
+.workspace-resizer.dragging::after {
+    background: rgba(94, 129, 215, 0.8);
+    width: 60px;
+    height: 5px;
+    box-shadow: 0 0 8px rgba(62, 92, 255, 0.5);
+}
+
+.writing-modal.dictation-mode .workspace-resizer,
+.writing-modal.cloze-mode .workspace-resizer {
+    display: none;
 }
 
 #writingVietnameseText {
@@ -325,7 +561,7 @@ body:not(.dark-mode) .writing-import-panel {
     position: relative;
     width: 100%;
     flex: 1;
-    min-height: 170px;
+    min-height: 100px;
 }
 
 .writing-editor-shell textarea,
@@ -335,7 +571,7 @@ body:not(.dark-mode) .writing-import-panel {
     white-space: pre-wrap;
     overflow-wrap: break-word;
     line-height: 1.55;
-    font: 850 13px "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+    font: 850 13px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
 }
 
 .writing-editor-shell textarea {
@@ -382,6 +618,26 @@ body:not(.dark-mode) .writing-import-panel {
     gap: 10px;
 }
 
+.writing-actions .btn:not(.writing-settings-toggle) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #a8b6d6 !important;
+    font-weight: 850;
+    padding: 6px 12px !important;
+    transition: color 0.2s, opacity 0.2s;
+}
+
+.writing-actions .btn:not(.writing-settings-toggle):hover {
+    color: #ffffff !important;
+    background: transparent !important;
+}
+
+.writing-actions .btn:not(.writing-settings-toggle):disabled {
+    opacity: 0.4 !important;
+    cursor: not-allowed !important;
+}
+
 .writing-hint-panel {
     display: none;
     border: 1px solid rgba(245, 158, 11, .34);
@@ -395,7 +651,7 @@ body:not(.dark-mode) .writing-import-panel {
     display: block;
 }
 
-.writing-hint-section + .writing-hint-section {
+.writing-hint-section+.writing-hint-section {
     margin-top: 10px;
 }
 
@@ -733,23 +989,34 @@ body.dashboard-mode .dashboard-screen {
 .w-top-left {
     grid-column: span 3;
 }
+
 .w-top-center {
     grid-column: span 5;
 }
+
 .w-top-right {
     grid-column: span 4;
 }
+
 .w-mid-left {
     grid-column: span 6;
 }
+
 .w-mid-right {
     grid-column: span 6;
 }
+
 .w-bot-left {
     grid-column: span 5;
 }
+
 .w-bot-right {
     grid-column: span 7;
+}
+
+.w-srs-manager {
+    grid-column: span 12;
+    min-height: 360px;
 }
 
 .db-widget {
@@ -797,29 +1064,35 @@ body.dashboard-mode .dashboard-screen {
     flex-direction: column;
     gap: 14px;
 }
+
 .srs-bar-item {
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
+
 .srs-bar-meta {
     display: flex;
     justify-content: space-between;
     font-size: 12px;
     font-weight: 850;
 }
+
 .srs-bar-label {
     color: #8e92a2;
 }
+
 .srs-bar-count b {
     color: #ffffff;
 }
+
 .srs-bar-bg {
     height: 8px;
     background: rgba(255, 255, 255, 0.05);
     border-radius: 4px;
     overflow: hidden;
 }
+
 .srs-bar-fill {
     height: 100%;
     border-radius: 4px;
@@ -832,6 +1105,7 @@ body.dashboard-mode .dashboard-screen {
     height: 160px;
     position: relative;
 }
+
 .timeline-svg {
     overflow: visible;
 }
@@ -845,12 +1119,14 @@ body.dashboard-mode .dashboard-screen {
     gap: 14px;
     min-width: 0;
 }
+
 .rings-chart {
     flex: 0 0 108px;
     display: flex;
     justify-content: center;
     align-items: center;
 }
+
 .rings-legend {
     flex: 1;
     display: flex;
@@ -858,6 +1134,7 @@ body.dashboard-mode .dashboard-screen {
     gap: 10px;
     min-width: 0;
 }
+
 .legend-item {
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto;
@@ -867,12 +1144,14 @@ body.dashboard-mode .dashboard-screen {
     font-weight: 800;
     min-width: 0;
 }
+
 .legend-color {
     width: 10px;
     height: 10px;
     border-radius: 3px;
     flex-shrink: 0;
 }
+
 .legend-label {
     color: #8e92a2;
     min-width: 0;
@@ -880,12 +1159,14 @@ body.dashboard-mode .dashboard-screen {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
 .legend-value {
     color: #ffffff;
     text-align: right;
     font-weight: 900;
     white-space: nowrap;
 }
+
 .legend-empty {
     color: #8e92a2;
     font-size: 13px;
@@ -899,6 +1180,7 @@ body.dashboard-mode .dashboard-screen {
     gap: 14px;
     height: 100%;
 }
+
 .stat-card {
     background: rgba(255, 255, 255, 0.02);
     border: 1px solid rgba(255, 255, 255, 0.04);
@@ -910,33 +1192,353 @@ body.dashboard-mode .dashboard-screen {
     gap: 8px;
     transition: transform 0.2s ease, border-color 0.2s ease;
 }
+
 .stat-card:hover {
     transform: translateY(-2px);
     border-color: rgba(255, 255, 255, 0.08);
 }
+
 .stat-label {
     font-size: 11px;
     font-weight: 900;
     color: #8e92a2;
     text-transform: uppercase;
 }
+
 .stat-value {
     font-size: 32px;
     font-weight: 950;
     color: #ffffff;
     line-height: 1;
 }
+
 .stat-desc {
     font-size: 11px;
     color: #8e92a2;
     font-weight: 800;
 }
+
+.srs-quick-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+
+.srs-action-btn,
+.srs-danger-btn {
+    min-height: 30px;
+    padding: 6px 10px !important;
+    border-radius: 8px !important;
+    font-size: 11px !important;
+    font-weight: 900 !important;
+    background: rgba(62, 92, 255, .18) !important;
+    border: 1px solid rgba(94, 129, 215, .38) !important;
+    color: #eaf0ff !important;
+}
+
+.srs-action-btn:disabled {
+    background: rgba(255, 255, 255, 0.04) !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
+    color: #5d6174 !important;
+    cursor: not-allowed !important;
+    opacity: 0.6;
+}
+
+.srs-danger-btn {
+    background: rgba(239, 68, 68, .16) !important;
+    border-color: rgba(239, 68, 68, .38) !important;
+}
+
+.srs-manager-header {
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.srs-manager-header>span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.srs-manager-actions,
+.srs-course-actions,
+.srs-card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.srs-course-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.srs-course-tools input {
+    width: 112px;
+    height: 30px;
+    border: 1px solid rgba(77, 91, 129, .78);
+    border-radius: 7px;
+    background: rgba(12, 18, 34, .88);
+    color: #f8fbff;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 850;
+}
+
+.srs-course-tools input[type="number"] {
+    width: 58px;
+}
+
+.srs-review-menu {
+    position: relative;
+    display: inline-flex;
+}
+
+.srs-review-options {
+    position: fixed;
+    left: var(--srs-menu-left, 0);
+    top: var(--srs-menu-top, 0);
+    z-index: 7000;
+    min-width: 128px;
+    padding: 6px;
+    border: 1px solid rgba(94, 129, 215, .38);
+    border-radius: 8px;
+    background: rgba(12, 18, 34, .98);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, .32);
+    display: none;
+    gap: 4px;
+}
+
+.srs-review-menu.open .srs-review-options {
+    display: grid;
+}
+
+.srs-review-options button {
+    min-height: 30px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #eaf0ff;
+    font-size: 11px;
+    font-weight: 900;
+    text-align: left;
+    padding: 7px 9px;
+    cursor: pointer;
+}
+
+.srs-review-options button:hover {
+    background: rgba(62, 92, 255, .2);
+}
+
+.srs-manager {
+    justify-content: flex-start;
+    gap: 12px;
+}
+
+.srs-manager-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.srs-manager-search {
+    flex: 1;
+    min-width: 260px;
+    height: 38px;
+    border: 1px solid rgba(77, 91, 129, .78);
+    border-radius: 8px;
+    background: rgba(12, 18, 34, .88);
+    color: #f8fbff;
+    padding: 0 12px;
+    font: 850 13px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    outline: none;
+}
+
+.srs-manager-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #c5d0ea;
+    font-size: 12px;
+    font-weight: 900;
+}
+
+.srs-due-groups {
+    display: grid;
+    gap: 12px;
+    max-height: 520px;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.srs-course-block {
+    border: 1px solid rgba(77, 91, 129, .52);
+    border-radius: 10px;
+    background: rgba(12, 18, 34, .42);
+    overflow: hidden;
+    min-height: 0;
+}
+
+.srs-course-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, .05);
+}
+
+.srs-course-toggle {
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 0;
+}
+
+.srs-course-caret {
+    width: 18px;
+    color: #8ea2ff;
+    font-size: 15px;
+    font-weight: 950;
+    flex: none;
+}
+
+.srs-course-title {
+    color: #eef3ff;
+    font-size: 14px;
+    font-weight: 950;
+    overflow-wrap: anywhere;
+}
+
+.srs-course-meta {
+    margin-top: 3px;
+    color: #8e92a2;
+    font-size: 12px;
+    font-weight: 820;
+}
+
+.srs-card-list {
+    display: none;
+    gap: 1px;
+    max-height: min(360px, 48vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 10px;
+    scrollbar-gutter: stable;
+}
+
+.srs-course-block.open .srs-card-list {
+    display: grid;
+}
+
+.srs-card-list::-webkit-scrollbar {
+    width: 9px;
+}
+
+.srs-card-list::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, .04);
+}
+
+.srs-card-list::-webkit-scrollbar-thumb {
+    background: rgba(94, 129, 215, .45);
+    border-radius: 999px;
+}
+
+.srs-card-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(94, 129, 215, .68);
+}
+
+.srs-card-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(360px, auto) minmax(180px, auto);
+    gap: 12px;
+    align-items: start;
+    padding: 12px;
+    background: rgba(255, 255, 255, .018);
+}
+
+.srs-card-row.due {
+    background: rgba(245, 158, 11, .055);
+}
+
+.srs-card-term {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 950;
+}
+
+.srs-card-def,
+.srs-card-pinyin {
+    margin-top: 4px;
+    color: #a8b6d6;
+    font-size: 12px;
+    font-weight: 780;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.srs-card-pinyin {
+    color: #8e92a2;
+}
+
+.srs-card-controls {
+    display: grid;
+    grid-template-columns: 64px 140px 82px 70px;
+    gap: 8px;
+    align-items: end;
+}
+
+.srs-card-controls label {
+    color: #8e92a2;
+    font-size: 10px;
+    font-weight: 900;
+    text-transform: uppercase;
+}
+
+.srs-card-controls input {
+    display: block;
+    width: 100%;
+    height: 30px;
+    margin-top: 4px;
+    border: 1px solid rgba(77, 91, 129, .78);
+    border-radius: 7px;
+    background: rgba(12, 18, 34, .88);
+    color: #f8fbff;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 850;
+    min-width: 0;
+}
+
+.srs-manager-empty {
+    color: #8e92a2;
+    font-size: 13px;
+    font-weight: 850;
+    text-align: center;
+    padding: 28px;
+}
+
 .text-warning {
     color: #f59e0b !important;
 }
+
 .text-danger {
     color: #ef4444 !important;
 }
+
 .text-success {
     color: #10b981 !important;
 }
@@ -949,6 +1551,7 @@ body.dashboard-mode .dashboard-screen {
     align-items: center;
     gap: 12px;
 }
+
 .gauge-item {
     display: flex;
     flex-direction: column;
@@ -956,14 +1559,17 @@ body.dashboard-mode .dashboard-screen {
     gap: 8px;
     flex: 1;
 }
+
 .gauge-chart {
     width: 76px;
     height: 76px;
 }
+
 .gauge-svg {
     width: 100%;
     height: 100%;
 }
+
 .gauge-label {
     font-size: 12.5px;
     font-weight: 850;
@@ -980,6 +1586,7 @@ body.dashboard-mode .dashboard-screen {
     padding: 10px 0 0;
     gap: 12px;
 }
+
 .bar-column {
     display: flex;
     flex-direction: column;
@@ -988,12 +1595,14 @@ body.dashboard-mode .dashboard-screen {
     min-width: 0;
     height: 100%;
 }
+
 .bar-top-value {
     font-size: 10px;
     font-weight: 900;
     color: #ffffff;
     margin-bottom: 4px;
 }
+
 .bar-track {
     flex: 1;
     width: 20px;
@@ -1004,11 +1613,13 @@ body.dashboard-mode .dashboard-screen {
     flex-direction: column;
     justify-content: flex-end;
 }
+
 .bar-fill {
     width: 100%;
     border-radius: 4px;
     transition: height 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+
 .bar-label {
     margin-top: 6px;
     font-size: 11px;
@@ -1020,6 +1631,7 @@ body.dashboard-mode .dashboard-screen {
     text-overflow: ellipsis;
     width: 100%;
 }
+
 .chart-empty {
     color: #8e92a2;
     font-size: 13px;
@@ -1031,10 +1643,24 @@ body.dashboard-mode .dashboard-screen {
 
 /* Responsive Grid adjustment */
 @media (max-width: 1024px) {
-    .w-top-left, .w-top-center, .w-top-right,
-    .w-mid-left, .w-mid-right,
-    .w-bot-left, .w-bot-right {
+
+    .w-top-left,
+    .w-top-center,
+    .w-top-right,
+    .w-mid-left,
+    .w-mid-right,
+    .w-bot-left,
+    .w-bot-right,
+    .w-srs-manager {
         grid-column: span 12;
+    }
+
+    .srs-card-row {
+        grid-template-columns: 1fr;
+    }
+
+    .srs-card-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -1097,4 +1723,12 @@ body.dashboard-mode .dashboard-screen {
 
 .due-filter-checkbox-label input[type="checkbox"]:checked::before {
     transform: rotate(45deg) scale(1);
+}
+
+.marginleft-20 {
+    margin-left: 20px;
+}
+
+.marginright-20 {
+    margin-right: 20px;
 }

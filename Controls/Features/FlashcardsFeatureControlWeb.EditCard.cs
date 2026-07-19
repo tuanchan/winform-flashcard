@@ -1,7 +1,9 @@
 #nullable enable
 
+using System;
 using System.Linq;
 using System.Text.Json;
+using TocflQuiz.Models;
 
 namespace TocflQuiz.Controls.Features
 {
@@ -17,22 +19,20 @@ namespace TocflQuiz.Controls.Features
 
             item.IsStarred = !item.IsStarred;
 
-            if (_sourceSet?.Items != null)
-            {
-                var match = _sourceSet.Items.FirstOrDefault(x => Services.CardSetStorage.BuildCardKey(x) == oldKey);
-                if (match != null)
-                    match.IsStarred = item.IsStarred;
-            }
+            UpdateSourceItem(oldKey, match => match.IsStarred = item.IsStarred);
 
             SaveCurrentStudyAndSourceFiles();
             RebuildOrder(true);
         }
 
-        private void OpenEditModalForCurrentCard()
+        private void OpenEditModalForCurrentCard(int? itemIndexOverride = null)
         {
             if (_set?.Items == null || _order.Count == 0) return;
 
-            var itemIndex = _order[_index];
+            var itemIndex = itemIndexOverride.HasValue && itemIndexOverride.Value >= 0 && itemIndexOverride.Value < _set.Items.Count
+                ? itemIndexOverride.Value
+                : _order[_index];
+            _editingItemIndex = itemIndex;
             var item = _set.Items[itemIndex];
             var definition = item.Definition ?? "";
             var pinyin = item.Pinyin ?? "";
@@ -72,7 +72,10 @@ namespace TocflQuiz.Controls.Features
                     pinyin = split.Pronunciation ?? "";
                 }
 
-                var itemIndex = _order[_index];
+                var itemIndex = _editingItemIndex.HasValue && _editingItemIndex.Value >= 0 && _editingItemIndex.Value < _set.Items.Count
+                    ? _editingItemIndex.Value
+                    : _order[_index];
+                _editingItemIndex = null;
                 var item = _set.Items[itemIndex];
                 var oldKey = Services.CardSetStorage.BuildCardKey(item);
 
@@ -80,17 +83,19 @@ namespace TocflQuiz.Controls.Features
                 item.Definition = definition.Trim();
                 item.Pinyin = string.IsNullOrWhiteSpace(pinyin) ? null : pinyin.Trim();
 
-                if (_sourceSet?.Items != null)
+                UpdateSourceItem(oldKey, match =>
                 {
-                    var match = _sourceSet.Items.FirstOrDefault(x => Services.CardSetStorage.BuildCardKey(x) == oldKey);
-                    if (match != null)
-                    {
-                        match.Term = item.Term;
-                        match.Definition = item.Definition;
-                        match.Pinyin = item.Pinyin;
-                        match.IsStarred = item.IsStarred;
-                    }
-                }
+                    match.Id = item.Id;
+                    match.Term = item.Term;
+                    match.Definition = item.Definition;
+                    match.Pinyin = item.Pinyin;
+                    match.IsStarred = item.IsStarred;
+                    match.SrsLevel = item.SrsLevel;
+                    match.SrsDueDate = item.SrsDueDate;
+                    match.SrsLastReviewedAt = item.SrsLastReviewedAt;
+                    match.SrsReviewCount = item.SrsReviewCount;
+                    match.SrsLapseCount = item.SrsLapseCount;
+                });
 
                 if (_sessionPendingKnownKeys.Remove(oldKey))
                     _sessionPendingKnownKeys.Add(Services.CardSetStorage.BuildCardKey(item));
@@ -112,10 +117,25 @@ namespace TocflQuiz.Controls.Features
 
                 if (!string.IsNullOrWhiteSpace(_sourceSet.ConfigFilePath))
                     Services.CardSetStorage.SaveSetJson(_sourceSet);
+                else
+                    // Legacy courses may not have Config.json. Their card edit
+                    // still needs to be pushed to the cloud database.
+                    Services.SupabaseSyncService.Instance.NotifyLocalSetSaved(_sourceSet);
             }
 
             if (_set != null && !string.IsNullOrWhiteSpace(_set.NotYetFilePath))
                 Services.CardSetStorage.WriteCardsToFile(_set.NotYetFilePath, _set.Items);
+        }
+
+        private void UpdateSourceItem(string key, Action<CardItem> update)
+        {
+            if (_sourceSet == null || update == null) return;
+
+            _sourceSet.Items ??= Services.CardSetStorage.LoadVocabularyItems(_sourceSet);
+
+            var match = _sourceSet.Items.FirstOrDefault(x => Services.CardSetStorage.BuildCardKey(x) == key);
+            if (match != null)
+                update(match);
         }
     }
 }

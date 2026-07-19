@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using TocflQuiz.Models;
@@ -43,14 +44,44 @@ namespace TocflQuiz.Services
 
         public static string EnsureDir() => Repository.EnsureDir();
 
-        public static string SaveSet(CardSet set, string rawInput, string termDefSep, string cardSep)
-            => Repository.SaveSet(set, rawInput, termDefSep, cardSep);
+        public static void ClearActiveDataset()
+        {
+            var activeDir = Path.GetFullPath(BaseDir);
+            var datasetRoot = Path.GetFullPath(DatasetRoot);
+            if (!activeDir.StartsWith(datasetRoot + Path.DirectorySeparatorChar, System.StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Đường dẫn Dataset không an toàn để thay thế.");
 
-        public static string SaveSetJson(CardSet set) => Repository.SaveSetJson(set);
+            if (Directory.Exists(activeDir))
+                Directory.Delete(activeDir, recursive: true);
+            Directory.CreateDirectory(activeDir);
+        }
+
+        public static string SaveSet(CardSet set, string rawInput, string termDefSep, string cardSep)
+        {
+            var path = Repository.SaveSet(set, rawInput, termDefSep, cardSep);
+            SupabaseSyncService.Instance.NotifyLocalSetSaved(set);
+            return path;
+        }
+
+        public static string SaveSetJson(CardSet set)
+        {
+            var path = Repository.SaveSetJson(set);
+            SupabaseSyncService.Instance.NotifyLocalSetSaved(set);
+            return path;
+        }
 
         public static IReadOnlyList<CardSet> LoadAllSetsSafe() => Repository.LoadAllSetsSafe();
 
-        public static bool DeleteSetById(string? setId) => Repository.DeleteSetById(setId);
+        public static bool DeleteSetById(string? setId)
+        {
+            var existing = LoadAllSetsSafe().FirstOrDefault(set =>
+                string.Equals(set.Id, setId, System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(set.FolderName, setId, System.StringComparison.OrdinalIgnoreCase));
+            var deleted = Repository.DeleteSetById(setId);
+            if (deleted && existing != null)
+                SupabaseSyncService.Instance.NotifyLocalSetDeleted(existing);
+            return deleted;
+        }
 
         public static bool UpdateSetMetadata(
             string? setId,
@@ -59,7 +90,12 @@ namespace TocflQuiz.Services
             string? languageCode,
             string? topicId,
             out CardSet? updatedSet)
-            => Repository.UpdateSetMetadata(setId, title, language, languageCode, topicId, out updatedSet);
+        {
+            var updated = Repository.UpdateSetMetadata(setId, title, language, languageCode, topicId, out updatedSet);
+            if (updated && updatedSet != null)
+                SupabaseSyncService.Instance.NotifyLocalSetSaved(updatedSet);
+            return updated;
+        }
 
         public static List<CardItem> LoadVocabularyItems(CardSet? set) => Repository.LoadVocabularyItems(set);
 

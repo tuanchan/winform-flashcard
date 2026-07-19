@@ -62,6 +62,7 @@ namespace TocflQuiz.Services
         {
             return new CardItem
             {
+                Id = string.IsNullOrWhiteSpace(item?.Id) ? Guid.NewGuid().ToString() : item.Id,
                 Term = item?.Term ?? "",
                 Definition = item?.Definition ?? "",
                 Pinyin = item?.Pinyin,

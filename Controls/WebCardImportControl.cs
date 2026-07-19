@@ -63,7 +63,6 @@ namespace TocflQuiz.Controls
             _defaultTopicId = topicId;
             if (_ready && _wv.CoreWebView2 != null)
             {
-                ApplyDefaultTopicToWeb();
                 HandleGetTopics();
             }
         }
@@ -78,10 +77,9 @@ namespace TocflQuiz.Controls
 
         private void ApplyDefaultTopicToWeb()
         {
-            if (string.IsNullOrWhiteSpace(_defaultTopicId)) return;
             try
             {
-                var escapedId = WebViewAssetService.EscapeJavaScriptString(_defaultTopicId);
+                var escapedId = WebViewAssetService.EscapeJavaScriptString(_defaultTopicId ?? "");
                 _wv.CoreWebView2.ExecuteScriptAsync($"if(window.setDefaultTopic) window.setDefaultTopic('{escapedId}');");
             }
             catch { }
@@ -265,7 +263,14 @@ namespace TocflQuiz.Controls
                 }
                 var json = JsonSerializer.Serialize(list);
                 var escapedJson = WebViewAssetService.EscapeJavaScriptString(json);
-                _wv.CoreWebView2?.ExecuteScriptAsync($"if(window.handleTopicsLoaded) window.handleTopicsLoaded('{escapedJson}');");
+                var escapedDefaultTopicId = WebViewAssetService.EscapeJavaScriptString(_defaultTopicId ?? "");
+
+                // Apply the requested topic and populate the dropdown in one script.
+                // This avoids the first topic winning when the page asks for topics
+                // before a separate default-selection script has finished.
+                _wv.CoreWebView2?.ExecuteScriptAsync(
+                    $"if(window.setDefaultTopic) window.setDefaultTopic('{escapedDefaultTopicId}');" +
+                    $"if(window.handleTopicsLoaded) window.handleTopicsLoaded('{escapedJson}');");
             }
             catch (Exception ex)
             {

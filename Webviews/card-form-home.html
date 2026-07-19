@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="vi">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Flashcards</title>
 
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
     <link rel="stylesheet" href="src/card-form-home.css">
     <link rel="stylesheet" href="src/speaking-practice.css">
     <link rel="stylesheet" href="src/unified-ui.css">
@@ -27,14 +27,11 @@
             <defs>
                 <filter id="goo">
                     <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
-                    <feColorMatrix in="blur"
-                                   mode="matrix"
-                                   values="
+                    <feColorMatrix in="blur" mode="matrix" values="
                           1 0 0 0 0
                           0 1 0 0 0
                           0 0 1 0 0
-                          0 0 0 18 -8"
-                                   result="goo" />
+                          0 0 0 18 -8" result="goo" />
                     <feBlend in="SourceGraphic" in2="goo" />
                 </filter>
             </defs>
@@ -73,11 +70,10 @@
             <button class="btn" onclick="showDialogueStub()">Tạo Đối Thoại</button>
             <button class="btn" onclick="openSpeakingPractice()">Luyện nói</button>
             <button class="btn" onclick="createCourse()">Tạo học phần</button>
-            <button class="btn icon-only" onclick="openAppSettings()" title="Cài đặt API" aria-label="Cài đặt API">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"></path>
-                    <path d="M19.4 15a7.7 7.7 0 0 0 .1-1l2-1.5-2-3.5-2.4.7a7.3 7.3 0 0 0-1.7-1L15 3h-6l-.4 2.7a7.3 7.3 0 0 0-1.7 1L4.5 6l-2 3.5 2 1.5a7.7 7.7 0 0 0 0 2l-2 1.5 2 3.5 2.4-.7a7.3 7.3 0 0 0 1.7 1L9 21h6l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.4.7 2-3.5-2.1-1.5z"></path>
-                </svg>
+            <button class="btn icon-only user-profile-btn" id="btnUserAccount" onclick="openAppSettings()" title="Tài khoản & Cài đặt" aria-label="Tài khoản & Cài đặt">
+                <div class="user-btn-avatar" id="homeUserAvatar">
+                    <img src="icon/circle-user-regular-full.svg" alt="User" />
+                </div>
             </button>
         </div>
     </div>
@@ -114,7 +110,7 @@
                         <div class="filter-group">
                             <div class="sort-select-wrap" id="sortSelectWrap">
                                 <button class="sort-select-btn" id="sortSelectBtn" type="button">
-                                    <i class="fa-solid fa-filter" aria-hidden="true"></i>
+                                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon" style="vertical-align: middle; margin-right: 6px;"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
                                     Mặc định
                                     <span class="caret">▾</span>
                                 </button>
@@ -130,7 +126,7 @@
                                 </button>
                                 <div class="language-select-list" id="languageSelectList"></div>
                                 <select id="languageFilterSelect" class="course-language-select" style="display:none">
-                                <option value="all">Tất cả ngôn ngữ</option>
+                                    <option value="all">Tất cả ngôn ngữ</option>
                                 </select>
                             </div>
                         </div>
@@ -157,23 +153,22 @@
             <div class="feature-head">
                 <button class="btn feature-back" id="btnWritingBack" type="button">← Trang chủ</button>
                 <div class="feature-title">
-                    <img src="icon/gemini-color.svg" alt="" style="width:18px;height:18px;margin-right:8px;">
-                    <span>Luyện viết Gemini</span>
+
+                    <span>Luyện viết</span>
                 </div>
 
             </div>
 
             <div class="writing-body">
                 <section class="writing-options">
-                    <div class="writing-options-head">
-                        <button class="btn writing-settings-toggle" id="btnWritingSettingsHide" type="button" title="Ẩn cài đặt" aria-label="Ẩn cài đặt" aria-pressed="false">
-                            <i class="fa-solid fa-gear"></i>
-                        </button>
-                    </div>
-
                     <div class="source-tabs">
                         <button id="writingModeCourse" class="tab active" type="button">Học phần</button>
                         <button id="writingModeTopic" class="tab" type="button">Chủ đề</button>
+                        <button id="writingModeTense" class="tab" type="button">Luyện thì</button>
+                        <button class="btn writing-settings-toggle" id="btnWritingSettingsHide" type="button"
+                            title="Ẩn cài đặt" aria-label="Ẩn cài đặt" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                        </button>
                     </div>
 
                     <label class="writing-field" id="writingCourseWrap">
@@ -185,6 +180,19 @@
                     <label class="writing-field" id="writingTopicWrap">
                         <span>Chủ đề</span>
                         <input id="writingTopicInput" type="text" placeholder="đi làm muộn, mua đồ, tin thời sự...">
+                    </label>
+
+                    <label class="writing-field" id="writingTenseWrap">
+                        <span>Chọn thì luyện tập</span>
+                        <select id="writingTenseSelect">
+                            <option value="Present Simple">Hiện tại đơn (Present Simple)</option>
+                            <option value="Present Continuous">Hiện tại tiếp diễn (Present Continuous)</option>
+                            <option value="Present Perfect">Hiện tại hoàn thành (Present Perfect)</option>
+                            <option value="Past Simple">Quá khứ đơn (Past Simple)</option>
+                            <option value="Past Continuous">Quá khứ tiếp diễn (Past Continuous)</option>
+                            <option value="Past Perfect">Quá khứ hoàn thành (Past Perfect)</option>
+                            <option value="Future Simple">Tương lai đơn (Future Simple)</option>
+                        </select>
                     </label>
 
                     <label class="writing-field">
@@ -212,7 +220,7 @@
                         </label>
                     </div>
 
-                    <label class="writing-field compact">
+                    <label class="writing-field">
                         <span>Mức độ</span>
                         <select id="writingDifficulty">
                             <option value="basic">Cơ bản</option>
@@ -234,7 +242,8 @@
                     <div class="writing-import-panel" id="writingImportPanel">
                         <label class="writing-field">
                             <span>Dán JSON</span>
-                            <textarea id="writingImportJson" placeholder='{"vietnameseText":"...","targetText":"...","targetLanguageName":"English","targetLanguageCode":"en-US"}'></textarea>
+                            <textarea id="writingImportJson"
+                                placeholder='{"vietnameseText":"...","targetText":"...","targetLanguageName":"English","targetLanguageCode":"en-US"}'></textarea>
                         </label>
                         <div class="writing-import-panel-actions">
                             <button class="btn" id="btnWritingPasteImport" type="button">Paste</button>
@@ -245,25 +254,52 @@
                 </section>
 
                 <section class="writing-workspace">
-                    <label class="writing-field text-field">
+                    <div class="writing-practice-tabs">
+                        <button class="btn writing-settings-toggle writing-settings-show" id="btnWritingSettingsShow"
+                            type="button" title="Hiện cài đặt" aria-label="Hiện cài đặt" aria-pressed="true">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                        </button>
+                        <button id="writingPracticeTranslate" class="writing-practice-tab active" type="button">Viết</button>
+                        <button id="writingPracticeDictation" class="writing-practice-tab" type="button">Nghe Viết</button>
+                        <button id="writingPracticeCloze" class="writing-practice-tab" type="button">Đục lỗ</button>
+                    </div>
+
+                    <div class="writing-dictation-panel" id="writingDictationPanel">
+                        <div class="writing-dictation-info">
+                            <div class="writing-dictation-title">Nghe và chép lại đoạn văn</div>
+                            <div class="writing-dictation-sub" id="writingDictationSub">Tạo đoạn viết trước, sau đó bấm
+                                nghe.</div>
+                        </div>
+                        <button class="btn writing-dictation-play" id="btnWritingDictationPlay" type="button">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon" style="vertical-align: middle; margin-right: 6px;"><path d="M11 5L6 9H2v6h4l5 4V5z"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                            <span>Nghe</span>
+                        </button>
+                    </div>
+
+                    <div class="writing-cloze-panel" id="writingClozePanel">
+                        <div class="writing-cloze-text" id="writingClozeText"></div>
+                    </div>
+
+                    <label class="writing-field text-field writing-source-field">
                         <span>Tiếng Việt</span>
-                        <textarea id="writingVietnameseText" readonly placeholder="Bấm Tạo đoạn viết để bắt đầu"></textarea>
+                        <textarea id="writingVietnameseText" readonly
+                            placeholder="Bấm Tạo đoạn viết để bắt đầu"></textarea>
                     </label>
 
-                    <label class="writing-field text-field">
+                    <div class="workspace-resizer" id="workspaceResizer"></div>
+
+                    <label class="writing-field text-field writing-answer-field">
                         <span id="writingAnswerLabel">Bài viết của bạn</span>
                         <div class="writing-editor-shell" id="writingEditorShell">
                             <div class="writing-user-highlight" id="writingUserHighlight"></div>
-                            <textarea id="writingUserText" placeholder="Viết lại toàn bộ ý ở trên bằng ngôn ngữ đã chọn"></textarea>
+                            <textarea id="writingUserText"
+                                placeholder="Viết lại toàn bộ ý ở trên bằng ngôn ngữ đã chọn"></textarea>
                         </div>
                     </label>
 
                     <div class="writing-hint-panel" id="writingHint"></div>
 
                     <div class="writing-actions">
-                        <button class="btn writing-settings-toggle writing-settings-show" id="btnWritingSettingsShow" type="button" title="Hiện cài đặt" aria-label="Hiện cài đặt" aria-pressed="true">
-                            <i class="fa-solid fa-gear"></i>
-                        </button>
                         <button class="btn" id="btnWritingHint" type="button">Gợi ý</button>
                         <button class="btn" id="btnWritingGrade" type="button">Gửi chấm</button>
                         <button class="btn" id="btnWritingClear" type="button">Xóa bài</button>
@@ -286,7 +322,7 @@
             <div class="feature-head">
                 <button class="btn feature-back" id="btnSpeakingBack" type="button">← Trang chủ</button>
                 <div class="feature-title">
-                    <i class="fa-solid fa-microphone-lines" aria-hidden="true"></i>
+
                     <span>Luyện nói</span>
                 </div>
             </div>
@@ -294,14 +330,16 @@
             <div class="speaking-body">
                 <section class="speaking-options">
                     <div class="speaking-options-head">
-                        <button class="btn speaking-settings-toggle" id="btnSpeakingSettingsHide" type="button" title="Ẩn cài đặt" aria-label="Ẩn cài đặt" aria-pressed="false">
-                            <i class="fa-solid fa-gear"></i>
+                        <button class="btn speaking-settings-toggle" id="btnSpeakingSettingsHide" type="button"
+                            title="Ẩn cài đặt" aria-label="Ẩn cài đặt" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                         </button>
                     </div>
 
                     <div class="source-tabs">
                         <button id="speakingModeCourse" class="tab active" type="button">Học phần</button>
                         <button id="speakingModeTopic" class="tab" type="button">Chủ đề</button>
+                        <button id="speakingModeTense" class="tab" type="button">Luyện thì</button>
                     </div>
 
                     <label class="writing-field" id="speakingCourseWrap">
@@ -313,6 +351,19 @@
                     <label class="writing-field" id="speakingTopicWrap">
                         <span>Chủ đề</span>
                         <input id="speakingTopicInput" type="text" placeholder="đặt món, hỏi đường, phỏng vấn...">
+                    </label>
+
+                    <label class="writing-field" id="speakingTenseWrap">
+                        <span>Chọn thì luyện tập</span>
+                        <select id="speakingTenseSelect">
+                            <option value="Present Simple">Hiện tại đơn (Present Simple)</option>
+                            <option value="Present Continuous">Hiện tại tiếp diễn (Present Continuous)</option>
+                            <option value="Present Perfect">Hiện tại hoàn thành (Present Perfect)</option>
+                            <option value="Past Simple">Quá khứ đơn (Past Simple)</option>
+                            <option value="Past Continuous">Quá khứ tiếp diễn (Past Continuous)</option>
+                            <option value="Past Perfect">Quá khứ hoàn thành (Past Perfect)</option>
+                            <option value="Future Simple">Tương lai đơn (Future Simple)</option>
+                        </select>
                     </label>
 
                     <label class="writing-field">
@@ -364,7 +415,8 @@
                     <div class="speaking-import-panel" id="speakingImportPanel">
                         <label class="writing-field">
                             <span>Dán JSON script</span>
-                            <textarea id="speakingImportJson" placeholder='{"title":"Practice","messages":[{"role":"ai","text":"Hello","vietnamese":"Xin chào","vietnamesePronunciation":"hé lô"}]}'></textarea>
+                            <textarea id="speakingImportJson"
+                                placeholder='{"title":"Practice","messages":[{"role":"ai","text":"Hello","vietnamese":"Xin chào","vietnamesePronunciation":"hé lô"}]}'></textarea>
                         </label>
                         <div class="speaking-import-panel-actions">
                             <button class="btn" id="btnSpeakingPasteImport" type="button">Paste</button>
@@ -376,16 +428,20 @@
 
                 <section class="speaking-workspace">
                     <div class="speaking-toolbar">
-                        <button class="btn speaking-settings-toggle speaking-settings-show" id="btnSpeakingSettingsShow" type="button" title="Hiện cài đặt" aria-label="Hiện cài đặt" aria-pressed="true">
-                            <i class="fa-solid fa-gear"></i>
+                        <button class="btn speaking-settings-toggle speaking-settings-show" id="btnSpeakingSettingsShow"
+                            type="button" title="Hiện cài đặt" aria-label="Hiện cài đặt" aria-pressed="true">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                         </button>
                         <div>
                             <div class="speaking-title" id="speakingTitle">Hội thoại luyện nói</div>
-                            <div class="speaking-status" id="speakingStatus">Chọn cài đặt và tạo một cuộc đối thoại để bắt đầu.</div>
+                            <div class="speaking-status" id="speakingStatus">Chọn cài đặt và tạo một cuộc đối thoại để
+                                bắt đầu.</div>
                         </div>
                         <button class="btn" id="btnSpeakingReset" type="button">Làm lại</button>
-                        <button class="btn speaking-toolbar-icon" id="btnSpeakingVietnamese" type="button" title="Hiện transcript tiếng Việt" aria-label="Hiện transcript tiếng Việt" aria-pressed="false">
-                            <i class="fa-solid fa-eye"></i>
+                        <button class="btn speaking-toolbar-icon" id="btnSpeakingVietnamese" type="button"
+                            title="Hiện transcript tiếng Việt" aria-label="Hiện transcript tiếng Việt"
+                            aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                         </button>
                     </div>
                     <div class="speaking-message-list" id="speakingMessageList"></div>
@@ -434,7 +490,8 @@
 
                 <label class="settings-field">
                     <span>Ảnh nền card</span>
-                    <input id="editCourseCoverImage" class="settings-input" type="text" autocomplete="off" placeholder="Dán URL ảnh web hoặc đường dẫn ảnh..." />
+                    <input id="editCourseCoverImage" class="settings-input" type="text" autocomplete="off"
+                        placeholder="Dán URL ảnh web hoặc đường dẫn ảnh..." />
                 </label>
 
                 <div class="modal-actions course-cover-actions">
@@ -466,12 +523,14 @@
 
                 <label class="settings-field">
                     <span>Tên chủ đề</span>
-                    <input id="editTopicTitle" class="settings-input" type="text" autocomplete="off" placeholder="Ví dụ: Tiếng Trung phồn thể, Lập trình..." />
+                    <input id="editTopicTitle" class="settings-input" type="text" autocomplete="off"
+                        placeholder="Ví dụ: Tiếng Trung phồn thể, Lập trình..." />
                 </label>
 
                 <label class="settings-field">
                     <span>Ảnh nền card</span>
-                    <input id="editTopicCoverImage" class="settings-input" type="text" autocomplete="off" placeholder="Dán URL ảnh web hoặc đường dẫn ảnh..." />
+                    <input id="editTopicCoverImage" class="settings-input" type="text" autocomplete="off"
+                        placeholder="Dán URL ảnh web hoặc đường dẫn ảnh..." />
                 </label>
 
                 <div class="modal-actions course-cover-actions">
@@ -498,23 +557,91 @@
                 <label class="settings-field">
                     <span>API key</span>
                     <div class="settings-key-row">
-                        <input id="geminiApiKey" class="settings-input" type="password" autocomplete="off" placeholder="AIza..." />
-                        <button class="settings-key-link" type="button" onclick="openExternalKeyPage('https://aistudio.google.com/api-keys?project=gen-lang-client-0810971440')">GET KEY</button>
+                        <input id="geminiApiKey" class="settings-input" type="password" autocomplete="off"
+                            placeholder="AIza..." />
+                        <button class="settings-key-link" type="button"
+                            onclick="openExternalKeyPage('https://aistudio.google.com/api-keys?project=gen-lang-client-0810971440')">GET
+                            KEY</button>
                     </div>
                 </label>
 
                 <label class="settings-field">
                     <span>Model</span>
-                    <input id="geminiModel" class="settings-input" type="text" autocomplete="off" value="gemini-2.0-flash-lite" />
+                    <input id="geminiModel" class="settings-input" type="text" autocomplete="off"
+                        value="gemini-2.0-flash-lite" />
                 </label>
 
                 <label class="settings-field">
                     <span>Pixabay API key</span>
                     <div class="settings-key-row">
-                        <input id="pixabayApiKey" class="settings-input" type="password" autocomplete="off" placeholder="Pixabay API key..." />
-                        <button class="settings-key-link" type="button" onclick="openExternalKeyPage('https://pixabay.com/api/docs/')">GET KEY</button>
+                        <input id="pixabayApiKey" class="settings-input" type="password" autocomplete="off"
+                            placeholder="Pixabay API key..." />
+                        <button class="settings-key-link" type="button"
+                            onclick="openExternalKeyPage('https://pixabay.com/api/docs/')">GET KEY</button>
                     </div>
                 </label>
+
+                <div class="settings-section-title">
+                    <span class="settings-section-icon"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span> Tài khoản
+                </div>
+                
+                <div id="accountLoggedOutContent" class="account-section-content">
+                    <div class="account-description">
+                        Đăng nhập để đồng bộ dữ liệu giữa các thiết bị.<br/>
+                        Hỗ trợ email, xác thực tài khoản và Google.
+                    </div>
+                    <div class="account-actions">
+                        <button class="btn account-btn btn-signup" type="button" onclick="showAuthModal(true)">
+                            <span class="btn-icon"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg></span> Đăng ký
+                        </button>
+                        <button class="btn account-btn btn-login" type="button" onclick="showAuthModal(false)">
+                            <span class="btn-icon"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg></span> Đăng nhập
+                        </button>
+                    </div>
+                </div>
+
+                <div id="accountLoggedInContent" class="account-section-content" style="display: none;">
+                    <div class="user-info-row">
+                        <div class="user-avatar" id="userAvatar">
+                            <img src="icon/circle-user-regular-full.svg" class="user-avatar-fallback-img" alt="User" style="width:100%;height:100%;object-fit:cover;" />
+                        </div>
+                        <div class="user-details">
+                            <div class="user-display-name" id="userDisplayName">Người dùng</div>
+                            <div class="user-email" id="userEmail">email@example.com</div>
+                        </div>
+                    </div>
+                    <div class="account-actions">
+                        <button class="btn account-btn btn-sync" id="btnSyncData" type="button" onclick="triggerAccountSync()">
+                            <span class="btn-icon" id="syncStatusIcon"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span> <span id="syncBtnText">Đồng bộ dữ liệu</span>
+                        </button>
+                        <button class="btn account-btn btn-merge" id="btnMergeData" type="button" onclick="triggerAccountMerge()">
+                            <span class="btn-icon"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="m3 3 5 5"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path><path d="m21 21-5-5"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="m3 21 5-5"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="m21 3-5 5"></path></svg></span>
+                            <span>Merge dữ liệu</span>
+                        </button>
+                        <button class="btn account-btn btn-logout" type="button" onclick="triggerSignOut()">
+                            <span class="btn-icon"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg></span> Đăng xuất
+                        </button>
+                    </div>
+                    <div class="sync-mode-note">
+                        <b>Đồng bộ:</b> chỉ tải DB xuống và thay toàn bộ local. <b>Merge:</b> giữ local và kết hợp dữ liệu DB.
+                    </div>
+                    
+                    <div id="accountSyncStatus" class="account-sync-status" style="display: none;">
+                        <div class="sync-status-header">
+                            <span class="sync-status-text" id="syncStatusMessage">Đang đồng bộ dữ liệu...</span>
+                        </div>
+                        <div class="sync-progress-bar-container" id="syncProgressBarContainer" style="display: none;">
+                            <div class="sync-progress-bar-fill"></div>
+                        </div>
+                        <div class="sync-status-desc" id="syncStatusDesc" style="display: none;">
+                            Đang đẩy dữ liệu lên và tải thay đổi mới nhất về thiết bị.
+                        </div>
+                        <details class="sync-log-details" id="syncLogDetails" style="display: none;">
+                            <summary>Xem log chi tiết</summary>
+                            <pre id="syncLogContent"></pre>
+                        </details>
+                    </div>
+                </div>
 
                 <section class="dataset-backup-panel">
                     <div class="dataset-backup-head">
@@ -538,11 +665,91 @@
                         </div>
                     </div>
                 </section>
+
+                <section class="dataset-backup-panel" style="margin-top: 15px;">
+                    <div class="dataset-backup-head" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <span>Log giao tiếp Server (Realtime)</span>
+                        <div style="display: flex; gap: 6px;">
+                            <button class="btn" style="margin: 0; padding: 4px 8px; font-size: 11px; height: auto;" type="button" onclick="openLogFile()">Xem file log</button>
+                            <button class="btn" style="margin: 0; padding: 4px 8px; font-size: 11px; height: auto;" type="button" onclick="clearServerLogs()">Xóa log</button>
+                        </div>
+                    </div>
+                    <div class="server-logs-container" id="serverLogsContainer" style="background-color: #0b0f19; border: 1px solid #1f293d; border-radius: 6px; padding: 8px; max-height: 180px; overflow-y: auto; font-family: monospace; font-size: 11px; line-height: 1.4; color: #a1b0cb; max-width: 100%; box-sizing: border-box; text-align: left; word-break: break-all; white-space: pre-wrap;">
+                        <div style="color: var(--color-text-desc); font-style: italic;">Chưa có bản ghi log nào...</div>
+                    </div>
+                </section>
             </div>
 
             <div class="modal-actions">
                 <button class="btn" onclick="closeAppSettings()">Hủy</button>
                 <button class="btn" onclick="saveAppSettings()">Lưu</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Auth modal ===== -->
+    <div class="overlay" id="appAuthOverlay">
+        <div class="modal settings-modal auth-modal">
+            <div class="modal-head">
+                <div class="modal-title" id="authModalTitle">Đăng nhập</div>
+                <button class="modal-close" onclick="closeAuthModal()">✕</button>
+            </div>
+
+            <div class="modal-body settings-body">
+                <div id="authError" class="auth-error-message" style="display: none;"></div>
+
+                <div id="authCredentialsFields">
+                <label class="settings-field">
+                    <span>Email</span>
+                    <div class="settings-key-row">
+                        <input id="authEmail" class="settings-input" type="email" autocomplete="off"
+                            placeholder="username@gmail.com" />
+                    </div>
+                </label>
+
+                <label class="settings-field">
+                    <span>Mật khẩu</span>
+                    <div class="settings-key-row">
+                        <input id="authPassword" class="settings-input" type="password" autocomplete="off"
+                            placeholder="Mật khẩu (tối thiểu 6 ký tự)" />
+                    </div>
+                </label>
+                </div>
+
+                <div id="authOtpFields" style="display: none;">
+                    <p class="auth-error-message" style="display: block; color: #b9c6ff;">Mã xác nhận 8 số đã được gửi tới <b id="authOtpEmail"></b>.</p>
+                    <label class="settings-field">
+                        <span>Mã xác nhận</span>
+                        <div class="settings-key-row">
+                            <input id="authOtp" class="settings-input" type="text" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="12345678" />
+                        </div>
+                    </label>
+                    <button class="btn primary auth-submit-btn" type="button" onclick="verifySignupOtp()">Xác nhận mã</button>
+                    <button class="btn" type="button" onclick="resendSignupOtp()">Gửi lại mã</button>
+                </div>
+
+                <div class="auth-buttons-column" id="authButtonsColumn">
+                    <button class="btn primary auth-submit-btn" id="authSubmitBtn" onclick="submitAuthForm()">Đăng nhập</button>
+                    
+                    <div class="auth-divider">
+                        <span>hoặc</span>
+                    </div>
+
+                    <button class="btn auth-google-btn" onclick="submitGoogleLogin()">
+                        <svg class="google-icon" viewBox="0 0 24 24" width="18" height="18" xmlns="http://www.w3.org/2000/svg">
+                          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
+                          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335"/>
+                        </svg>
+                        Tiếp tục với Google
+                    </button>
+                </div>
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn" onclick="toggleAuthMode()" id="authToggleModeBtn">Chưa có tài khoản? Đăng ký</button>
+                <button class="btn" onclick="closeAuthModal()">Hủy</button>
             </div>
         </div>
     </div>
@@ -553,18 +760,17 @@
             <div class="feature-head">
                 <button class="btn feature-back" onclick="closeDashboard()">← Trang chủ</button>
                 <div class="feature-title">
-                    <i class="fa-solid fa-chart-simple" style="margin-right:8px;color:#3e5cff;"></i>
                     <span>Thống kê & Đánh giá học tập</span>
                 </div>
             </div>
 
             <div class="dashboard-body">
                 <div class="dashboard-grid">
-                    
+
                     <!-- WIDGET 1: SRS level bars (Top Left) -->
                     <div class="db-widget w-top-left">
                         <div class="widget-header">
-                            <i class="fa-solid fa-layer-group"></i> Phân bố cấp độ SRS
+                            Phân bố cấp độ SRS
                         </div>
                         <div class="widget-content">
                             <div class="srs-bar-list" id="srsBarList">
@@ -576,7 +782,7 @@
                     <!-- WIDGET 2: Due timeline area chart (Top Center) -->
                     <div class="db-widget w-top-center">
                         <div class="widget-header">
-                            <i class="fa-solid fa-hourglass-half"></i> Lịch thẻ đến hạn (7 ngày tới)
+                            Lịch thẻ đến hạn (7 ngày tới)
                         </div>
                         <div class="widget-content">
                             <div class="chart-container" id="dueTimelineChart">
@@ -588,7 +794,7 @@
                     <!-- WIDGET 3: Language concentric rings (Top Right) -->
                     <div class="db-widget w-top-right">
                         <div class="widget-header">
-                            <i class="fa-solid fa-language"></i> Cơ cấu ngôn ngữ học
+                            Cơ cấu ngôn ngữ học
                         </div>
                         <div class="widget-content concentric-rings-layout">
                             <div class="rings-chart" id="langRingsChart">
@@ -603,7 +809,7 @@
                     <!-- WIDGET 4: Summary Cards / Info Grid (Middle Left) -->
                     <div class="db-widget w-mid-left">
                         <div class="widget-header">
-                            <i class="fa-solid fa-square-poll-vertical"></i> Chỉ số tổng quan
+                            Chỉ số tổng quan
                         </div>
                         <div class="widget-content summary-grid">
                             <div class="stat-card card-total">
@@ -632,13 +838,19 @@
                     <!-- WIDGET 5: Line chart showing learning speed / review history (Middle Right) -->
                     <div class="db-widget w-mid-right">
                         <div class="widget-header">
-                            <i class="fa-solid fa-chart-line"></i> Chỉ số ghi nhớ & Thử thách
+                            Chỉ số ghi nhớ & Thử thách
                         </div>
                         <div class="widget-content summary-grid">
                             <div class="stat-card card-due">
                                 <div class="stat-label">Thẻ đến hạn</div>
                                 <div class="stat-value text-warning" id="valTotalDue">0</div>
                                 <div class="stat-desc">thẻ cần ôn tập hôm nay</div>
+                                <div class="srs-quick-actions">
+                                    <button class="btn srs-action-btn" type="button"
+                                        onclick="reviewDueTodayFlashcards()">Ôn Flashcard</button>
+                                    <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayQuiz()">Kiểm
+                                        tra</button>
+                                </div>
                             </div>
                             <div class="stat-card card-hard">
                                 <div class="stat-label">Thẻ khó</div>
@@ -651,7 +863,7 @@
                     <!-- WIDGET 6: Status rates circles (Bottom Left) -->
                     <div class="db-widget w-bot-left">
                         <div class="widget-header">
-                            <i class="fa-solid fa-circle-dot"></i> Tỉ lệ trạng thái thẻ
+                            Tỉ lệ trạng thái thẻ
                         </div>
                         <div class="widget-content status-gauges" id="statusGauges">
                             <!-- Three circular progress gauges -->
@@ -661,12 +873,36 @@
                     <!-- WIDGET 7: Column bar chart (Bottom Right) -->
                     <div class="db-widget w-bot-right">
                         <div class="widget-header">
-                            <i class="fa-solid fa-chart-column"></i> Học phần nhiều thẻ khó nhất
+                            Học phần nhiều thẻ khó nhất
                         </div>
                         <div class="widget-content">
                             <div class="bar-chart-container" id="hardCoursesChart">
                                 <!-- Dynamic vertical bar columns -->
                             </div>
+                        </div>
+                    </div>
+
+                    <div class="db-widget w-srs-manager">
+                        <div class="widget-header srs-manager-header">
+                            <span>Quản lý SRS & thẻ đến hạn</span>
+                            <div class="srs-manager-actions">
+                                <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayFlashcards()">Ôn
+                                    thẻ đến hạn</button>
+                                <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayQuiz()">Kiểm tra
+                                    thẻ đến hạn</button>
+                            </div>
+                        </div>
+                        <div class="widget-content srs-manager">
+                            <div class="srs-manager-toolbar">
+                                <input id="srsManagerSearch" class="srs-manager-search" type="text"
+                                    placeholder="Tìm học phần, từ vựng, nghĩa..." oninput="renderSrsManager()" />
+                                <label class="srs-manager-check">
+                                    <input id="srsManagerDueOnly" type="checkbox" checked
+                                        onchange="renderSrsManager()" />
+                                    <span>Chỉ thẻ đến hạn hôm nay</span>
+                                </label>
+                            </div>
+                            <div class="srs-due-groups" id="srsDueGroups"></div>
                         </div>
                     </div>
 
@@ -678,4 +914,5 @@
     <!-- ===== Toast ===== -->
     <div class="toast" id="toast">Thông báo</div>
 </body>
+
 </html>

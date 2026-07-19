@@ -30,7 +30,18 @@ namespace TocflQuiz.Services
                     var json = File.ReadAllText(SettingsPath);
                     var cfg = JsonSerializer.Deserialize<AppSettings>(json);
                     cfg ??= new AppSettings();
+                    var migrateLearnSettings = cfg.LearnSettingsVersion < 1;
                     NormalizeSettings(cfg);
+                    if (migrateLearnSettings)
+                    {
+                        foreach (var preference in cfg.QuizPreferences.Values)
+                        {
+                            if (preference != null)
+                                preference.LearnFlashcard = false;
+                        }
+                        cfg.LearnSettingsVersion = 1;
+                        Save(cfg);
+                    }
                     return cfg;
                 }
             }
@@ -38,7 +49,7 @@ namespace TocflQuiz.Services
             {
             }
 
-            return new AppSettings();
+            return new AppSettings { LearnSettingsVersion = 1 };
         }
 
         public static void Save(AppSettings settings)
@@ -113,6 +124,7 @@ namespace TocflQuiz.Services
         {
             settings.Gemini ??= new GeminiAppSettings();
             settings.Pixabay ??= new PixabayAppSettings();
+            settings.Auth ??= new AuthAppSettings();
 
             if (string.IsNullOrWhiteSpace(settings.Gemini.Model))
                 settings.Gemini.Model = DefaultGeminiModel;

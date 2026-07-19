@@ -34,6 +34,7 @@
         $("btnSpeakingCancelImport")?.addEventListener("click", closeImportPanel);
         $("speakingModeCourse")?.addEventListener("click", () => setSourceMode("course"));
         $("speakingModeTopic")?.addEventListener("click", () => setSourceMode("topic"));
+        $("speakingModeTense")?.addEventListener("click", () => setSourceMode("tense"));
         $("speakingVoiceSource")?.addEventListener("change", updateVoiceMode);
         $("speakingLanguage")?.addEventListener("change", e => {
             selectedLanguage = e.target.value || selectedLanguage;
@@ -78,10 +79,22 @@
     }
 
     function setSourceMode(mode) {
-        sourceMode = mode === "topic" ? "topic" : "course";
+        if (mode === "topic") {
+            sourceMode = "topic";
+        } else if (mode === "tense") {
+            sourceMode = "tense";
+        } else {
+            sourceMode = "course";
+        }
         $("speakingModeCourse")?.classList.toggle("active", sourceMode === "course");
         $("speakingModeTopic")?.classList.toggle("active", sourceMode === "topic");
-        document.querySelector(".speaking-modal")?.classList.toggle("topic-mode", sourceMode === "topic");
+        $("speakingModeTense")?.classList.toggle("active", sourceMode === "tense");
+        
+        const modal = document.querySelector(".speaking-modal");
+        if (modal) {
+            modal.classList.toggle("topic-mode", sourceMode === "topic");
+            modal.classList.toggle("tense-mode", sourceMode === "tense");
+        }
     }
 
     function updateVoiceMode() {
@@ -177,14 +190,22 @@
             showToast("Nhập chủ đề trước khi tạo đối thoại.", "warn");
             return;
         }
+        if (sourceMode === "tense" && !courseId) {
+            showToast("Chọn học phần trước khi tạo đối thoại.", "warn");
+            return;
+        }
         const difficulty = $("speakingDifficulty")?.value || "basic";
         const count = difficulty === "advanced" ? 14 : difficulty === "hard" ? 10 : 6;
         const target = targetInfo();
+        const tense = sourceMode === "tense"
+            ? ($("speakingTenseSelect")?.value || "")
+            : "";
         clearSpeakingAudio();
         post("generateSpeakingPractice", {
             mode: sourceMode,
             courseId,
             topic,
+            tense,
             difficulty,
             count,
             targetLanguageKey: target.languageKey,
@@ -210,10 +231,10 @@
         const button = $("btnSpeakingVietnamese");
         button?.setAttribute("aria-pressed", showVietnamese ? "true" : "false");
         button?.setAttribute("title", showVietnamese ? "Ẩn transcript tiếng Việt" : "Hiện transcript tiếng Việt");
-        const icon = button?.querySelector("i");
-        if (icon) {
-            icon.classList.toggle("fa-eye", !showVietnamese);
-            icon.classList.toggle("fa-eye-slash", showVietnamese);
+        if (button) {
+            button.innerHTML = showVietnamese
+                ? `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`
+                : `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
         }
         renderMessages();
     }
@@ -257,12 +278,15 @@
                                 ${user ? `
                                     <button class="speaking-icon-btn" type="button" data-speaking-action="pronunciation" data-speaking-index="${index}"
                                         title="${item.showPronunciation ? "Ẩn cách đọc" : "Hiện cách đọc kiểu tiếng Việt"}" aria-label="${item.showPronunciation ? "Ẩn cách đọc" : "Hiện cách đọc kiểu tiếng Việt"}">
-                                        <i class="fa-solid fa-lightbulb"></i>
+                                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A5.5 5.5 0 0 0 7 8c0 1.3.5 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"></path><line x1="9" y1="18" x2="15" y2="18"></line><line x1="10" y1="22" x2="14" y2="22"></line></svg>
                                     </button>` : ""}
                                 <button class="speaking-icon-btn ${recordingIndex === index ? "recording" : ""}" type="button"
                                     data-speaking-action="${user ? "mic" : "play"}" data-speaking-index="${index}"
                                     title="${user ? "Bấm để nói" : "Nghe AI đọc"}" aria-label="${user ? "Bấm để nói" : "Nghe AI đọc"}">
-                                    <i class="fa-solid ${user ? "fa-microphone" : "fa-volume-high"}"></i>
+                                    ${user
+                                        ? `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`
+                                        : `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M11 5L6 9H2v6h4l5 4V5z"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`
+                                    }
                                 </button>
                             </div>
                         </div>

@@ -7,6 +7,7 @@ function onHost(msg) {
         setTitle.textContent = data.title || "(chưa chọn)";
         setupSetTitle.textContent = data.title || "(chưa chọn)";
         lblMax.textContent = "Câu hỏi (tối đa " + (data.max ?? 0) + ")";
+        quizMatchRows = Array.isArray(data.vocabRows) ? data.vocabRows : [];
         drawDonut(0);
     }
 
@@ -20,6 +21,7 @@ function onHost(msg) {
         setTitle.textContent = data.title || "(chưa chọn)";
         setupSetTitle.textContent = data.title || "(chưa chọn)";
         lblMax.textContent = "Câu hỏi (tối đa " + (data.max ?? 0) + ")";
+        quizMatchRows = Array.isArray(data.vocabRows) ? data.vocabRows : quizMatchRows;
         if (data.sourceLanguage) {
             rebuildAnswerDropdown(
                 [
@@ -38,6 +40,7 @@ function onHost(msg) {
         inpCount.max = max;
         inpCount.min = max > 0 ? 1 : 0;
         inpCount.value = data.count ?? 0;
+        defaultLearnSettings = sanitizeLearnSettings(data.learnSettings);
 
         rebuildAnswerDropdown(
             data.answerModeOptions || [
@@ -50,23 +53,33 @@ function onHost(msg) {
 
         setSwitch(swMulti, !!data.multi);
         setSwitch(swEssay, !!data.essay);
-        setSwitch(swSentence, !!data.sentence);
+        setSwitch(swMatch, !!data.match);
+        learnModeSelected = false;
+        syncLearnModeButton();
         showSetup();
     }
 
     if (action === "renderQuiz") {
+        hideMatchGame();
+        hideLearnMode();
         renderQuiz(data);
     }
 
     if (action === "renderSentenceQuiz") {
+        hideMatchGame();
+        hideLearnMode();
         renderSentenceQuiz(data);
     }
 
     if (action === "renderSentenceLoading") {
+        hideMatchGame();
+        hideLearnMode();
         renderSentenceLoading(data);
     }
 
     if (action === "resetToEmpty") {
+        hideMatchGame();
+        hideLearnMode();
         resetToEmpty();
     }
 
@@ -97,10 +110,11 @@ function onHost(msg) {
         resTime.textContent = data.elapsed
             ? "Thời gian: " + data.elapsed
             : "Thời gian: —";
-        const p = data.percent ?? 0;
+        const p = parseFloat(data.percent) || 0;
         donut.dataset.p = "" + p;
         drawDonut(p);
         showResult();
+        playResultPyro(p);
     }
 
     if (action === "applyReview") {

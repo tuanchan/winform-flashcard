@@ -53,6 +53,7 @@ namespace TocflQuiz.Forms
                 var mode = GetString(root, "mode");
                 var courseId = GetString(root, "courseId");
                 var topic = GetString(root, "topic");
+                var tense = GetString(root, "tense");
                 var difficulty = NormalizeWritingDifficulty(GetString(root, "difficulty"));
                 var sentenceCount = WritingSentenceCountForDifficulty(difficulty);
                 var targetLanguageName = GetString(root, "targetLanguageName");
@@ -61,7 +62,7 @@ namespace TocflQuiz.Forms
                 CardSet? sourceSet = null;
                 List<CardItem> vocabulary = new();
 
-                if (string.Equals(mode, "course", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(mode, "course", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "tense", StringComparison.OrdinalIgnoreCase))
                 {
                     sourceSet = _allSets.FirstOrDefault(s => string.Equals(s.Id ?? "", courseId, StringComparison.Ordinal));
                     if (sourceSet == null)
@@ -83,7 +84,8 @@ namespace TocflQuiz.Forms
                     sentenceCount,
                     difficulty,
                     targetLanguageName,
-                    targetLanguageCode);
+                    targetLanguageCode,
+                    tense);
 
                 PostWriting("writingPractice", generated);
             }
@@ -186,21 +188,31 @@ namespace TocflQuiz.Forms
             var items = LoadWritingVocabularyItems(s);
             var total = s.VocabCount > 0 ? s.VocabCount : items.Count;
             var memorized = items.Count(item => item.SrsLevel >= 5);
+            var reviewed = items.Count(IsReviewedForCourseStats);
 
             return new
             {
                 id = s.Id ?? "",
                 title = s.Title ?? "Untitled",
                 count = total,
+                memorizedCount = memorized,
+                reviewedCount = reviewed,
                 unlearnedCount = Math.Max(0, total - memorized),
                 dueCount = SpacedRepetitionService.CountDue(s),
                 language = s.Language ?? "",
                 languageCode = s.LanguageCode ?? "",
                 coverImagePath = s.CoverImagePath ?? "",
                 coverImageUrl = ResolveCourseCoverUri(s),
-                topicId = s.TopicId ?? ""
+                topicId = s.TopicId ?? "",
+                isLocalConflict = s.HasLocalNameConflict,
+                syncOrigin = s.SyncOrigin ?? "local"
             };
         }
+
+        private static bool IsReviewedForCourseStats(CardItem item)
+            => item.SrsReviewCount > 0
+               || item.SrsLevel > 0
+               || !string.IsNullOrWhiteSpace(item.SrsLastReviewedAt);
 
         private static string ResolveCourseCoverUri(CardSet s)
         {
@@ -370,6 +382,43 @@ namespace TocflQuiz.Forms
             }
 
             return string.IsNullOrWhiteSpace(current) ? "en-US-GuyNeural" : current;
+        }
+
+        private async Task SynthesizeWritingDictationAsync(string data)
+        {
+            try
+            {
+                var root = ParsePayload(data);
+                var text = GetString(root, "text");
+                var voice = GetString(root, "voice");
+                var languageCode = GetString(root, "languageCode");
+                var audioKey = GetString(root, "audioKey");
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    PostWriting("writingDictationAudio", new { audioKey, base64 = "" });
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(voice))
+                {
+                    voice = EdgeTtsRunner.ResolveVoiceByLanguageCode(languageCode);
+                }
+
+                var bytes = await EdgeTtsRunner.SynthesizeMp3Async(text, voice);
+                PostWriting("writingDictationAudio", new
+                {
+                    audioKey,
+                    base64 = Convert.ToBase64String(bytes)
+                });
+            }
+            catch (Exception ex)
+            {
+                var root = ParsePayload(data);
+                var audioKey = GetString(root, "audioKey");
+                PostWriting("writingToast", new { type = "warn", text = $"Lỗi tạo audio: {ex.Message}" });
+                PostWriting("writingDictationAudio", new { audioKey, base64 = "" });
+            }
         }
     }
 }

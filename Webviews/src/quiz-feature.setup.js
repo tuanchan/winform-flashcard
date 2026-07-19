@@ -79,10 +79,27 @@ function showResult() {
     resultOverlay.classList.remove("hidden");
 }
 
+function playResultPyro(percent) {
+    if (!resultPyro) return;
+
+    const shouldShow = Number(percent) >= 80;
+    resultPyro.classList.toggle("hidden", !shouldShow);
+    if (!shouldShow) return;
+
+    requestAnimationFrame(() => {
+        resultPyro.querySelectorAll(".before, .after").forEach(el => {
+            el.style.animation = "none";
+            void el.offsetHeight;
+            el.style.animation = "";
+        });
+    });
+}
+
 function hideResult() {
     pageContent.classList.remove("blurred");
     footerContent.classList.remove("blurred");
     resultOverlay.classList.add("hidden");
+    resultPyro?.classList.add("hidden");
 }
 
 function showSentenceGradeChoice(payload = {}) {
@@ -99,51 +116,79 @@ function hideSentenceGradeChoice() {
 }
 
 function setSwitch(el, on) {
+    if (!el) return;
     if (on) el.classList.add("on");
     else el.classList.remove("on");
 }
 
 function getSwitch(el) {
+    if (!el) return false;
     return el.classList.contains("on");
+}
+
+function syncLearnModeButton() {
+    if (!btnLearnMode) return;
+    btnLearnMode.classList.remove("active");
+    btnLearnMode.setAttribute("aria-pressed", "false");
+}
+
+function selectLearnMode() {
+    hideSetup();
+    startLearnMode();
+    syncLearnModeButton();
 }
 
 swMulti.addEventListener("click", () => {
     const next = !getSwitch(swMulti);
-    if (!next && !getSwitch(swEssay) && !getSwitch(swSentence)) {
+    if (!next && !getSwitch(swEssay) && !getSwitch(swMatch)) {
         setSwitch(swMulti, true);
         return;
     }
     setSwitch(swMulti, next);
     if (next) {
         setSwitch(swEssay, false);
-        setSwitch(swSentence, false);
+        setSwitch(swMatch, false);
     }
+    syncLearnModeButton();
 });
+
+function selectDefaultQuizMode() {
+    setSwitch(swMulti, true);
+    setSwitch(swEssay, false);
+    setSwitch(swMatch, false);
+    syncLearnModeButton();
+}
+
+if (btnLearnMode) {
+    btnLearnMode.addEventListener("click", selectLearnMode);
+}
 
 swEssay.addEventListener("click", () => {
     const next = !getSwitch(swEssay);
-    if (!next && !getSwitch(swMulti) && !getSwitch(swSentence)) {
+    if (!next && !getSwitch(swMulti) && !getSwitch(swMatch)) {
         setSwitch(swEssay, true);
         return;
     }
     setSwitch(swEssay, next);
     if (next) {
         setSwitch(swMulti, false);
-        setSwitch(swSentence, false);
+        setSwitch(swMatch, false);
     }
+    syncLearnModeButton();
 });
 
-swSentence.addEventListener("click", () => {
-    const next = !getSwitch(swSentence);
+swMatch.addEventListener("click", () => {
+    const next = !getSwitch(swMatch);
     if (!next && !getSwitch(swMulti) && !getSwitch(swEssay)) {
-        setSwitch(swSentence, true);
+        setSwitch(swMatch, true);
         return;
     }
-    setSwitch(swSentence, next);
+    setSwitch(swMatch, next);
     if (next) {
         setSwitch(swMulti, false);
         setSwitch(swEssay, false);
     }
+    syncLearnModeButton();
 });
 
 setupClose.addEventListener("click", () => {
@@ -152,12 +197,19 @@ setupClose.addEventListener("click", () => {
 });
 
 btnStart.addEventListener("click", () => {
+    if (getSwitch(swMatch)) {
+        hideSetup();
+        showMatchGame();
+        return;
+    }
+
     const payload = {
         count: parseInt(inpCount.value || "0", 10),
         answerMode: parseInt(selAnswer.value || "0", 10),
         multi: getSwitch(swMulti),
         essay: getSwitch(swEssay),
-        sentence: getSwitch(swSentence)
+        sentence: false,
+        match: false
     };
     hideSetup();
     post("startFromSetup", payload);

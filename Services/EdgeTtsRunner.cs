@@ -137,7 +137,7 @@ namespace TocflQuiz.Services
 
             var psi = new ProcessStartInfo
             {
-                FileName = "edge-tts",
+                FileName = ResolveEdgeTtsExecutable(),
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 RedirectStandardError = true,
@@ -196,6 +196,20 @@ namespace TocflQuiz.Services
             return DefaultVoice;
         }
 
+        private static string ResolveEdgeTtsExecutable()
+        {
+            var bundled = Path.Combine(
+                AppContext.BaseDirectory,
+                "Tools",
+                "EdgeTts",
+                "Scripts",
+                "edge-tts.exe");
+
+            // Use the bundled portable runtime first so installed clients do
+            // not need Python or edge-tts added to their system PATH.
+            return File.Exists(bundled) ? bundled : "edge-tts";
+        }
+
         private static string NormalizeText(string text)
         {
             var normalized = (text ?? "").Replace('\u00a0', ' ').Trim();
@@ -216,7 +230,19 @@ namespace TocflQuiz.Services
 
         private static string BuildFriendlyError(Exception? ex, string voice)
         {
-            var raw = ex?.ToString() ?? "";
+            if (ex == null)
+                return "Edge TTS lỗi khi tạo audio.";
+
+            var raw = ex.ToString();
+
+            // Check if edge-tts command is not installed or not in PATH
+            if (ex is System.ComponentModel.Win32Exception || 
+                raw.Contains("Win32Exception") || 
+                raw.Contains("find the file specified") || 
+                raw.Contains("Không chạy được edge-tts"))
+            {
+                return "Không tìm thấy công cụ edge-tts trên máy tính. Vui lòng cài đặt Python và chạy lệnh 'pip install edge-tts' để sử dụng chức năng phát âm.";
+            }
 
             if (raw.Contains("NoAudioReceived", StringComparison.OrdinalIgnoreCase) ||
                 raw.Contains("No audio was received", StringComparison.OrdinalIgnoreCase))
@@ -237,18 +263,23 @@ namespace TocflQuiz.Services
                 var trimmed = part.Trim();
                 if (!trimmed.StartsWith("File ", StringComparison.OrdinalIgnoreCase) &&
                     !trimmed.StartsWith("Traceback", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.StartsWith("at ", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.StartsWith("ở ", StringComparison.OrdinalIgnoreCase) &&
                     !trimmed.StartsWith("^", StringComparison.Ordinal))
                 {
                     line = trimmed;
                 }
             }
 
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                line = ex.Message;
+            }
+
             if (line.Length > 180)
                 line = line.Substring(0, 180) + "...";
 
-            return string.IsNullOrWhiteSpace(line)
-                ? "Edge TTS lỗi khi tạo audio."
-                : "Edge TTS lỗi khi tạo audio: " + line;
+            return "Edge TTS lỗi khi tạo audio: " + line;
         }
 
         private static void TryDelete(string path)

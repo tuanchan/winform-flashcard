@@ -29,7 +29,26 @@ namespace TocflQuiz.Forms
 
         private void ReloadAndSendCourses()
         {
+            var selectedId = _selectedSet?.Id;
+            var selectedFolderName = _selectedSet?.FolderName;
+
             LoadAllSets();
+
+            if (_selectedSet != null)
+            {
+                var latestSelected = _allSets.FirstOrDefault(s =>
+                    (!string.IsNullOrWhiteSpace(selectedId) &&
+                     string.Equals(s.Id, selectedId, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(selectedFolderName) &&
+                     string.Equals(s.FolderName, selectedFolderName, StringComparison.OrdinalIgnoreCase)));
+
+                if (latestSelected != null)
+                {
+                    _selectedSet = latestSelected;
+                    _toastScheduler?.NotifySelectedSetChanged();
+                }
+            }
+
             SendCoursesToWeb();
         }
 
@@ -60,7 +79,7 @@ namespace TocflQuiz.Forms
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Count();
 
-                var totalDue = _allSets.Sum(s => SpacedRepetitionService.CountDue(s, today));
+                var totalDue = _allSets.Sum(s => SpacedRepetitionService.CountDue(s, DateTime.Now));
 
                 var totalHard = allCards.Count(item => item.SrsLapseCount > 5);
                 var memorizedCount = allCards.Count(item => item.SrsLevel >= 5);
@@ -89,22 +108,20 @@ namespace TocflQuiz.Forms
                 var timeline = new int[7];
                 foreach (var item in allCards)
                 {
-                    var due = ParseDate(item.SrsDueDate);
+                    var due = SpacedRepetitionService.GetDueDate(item);
                     if (due == null)
                     {
-                        timeline[0]++; // due is null means brand new, so due today
+                        continue;
                     }
-                    else
+
+                    var diff = (due.Value.Date - today).Days;
+                    if (diff <= 0)
                     {
-                        var diff = (due.Value.Date - today).Days;
-                        if (diff <= 0)
-                        {
-                            timeline[0]++;
-                        }
-                        else if (diff < 7)
-                        {
-                            timeline[diff]++;
-                        }
+                        timeline[0]++;
+                    }
+                    else if (diff < 7)
+                    {
+                        timeline[diff]++;
                     }
                 }
 
@@ -369,12 +386,15 @@ namespace TocflQuiz.Forms
                 var updatedItems = LoadWritingVocabularyItems(updated);
                 var updatedTotal = updated.VocabCount > 0 ? updated.VocabCount : updatedItems.Count;
                 var updatedMemorized = updatedItems.Count(item => item.SrsLevel >= 5);
+                var updatedReviewed = updatedItems.Count(IsReviewedForCourseStats);
 
                 var payload = JsonSerializer.Serialize(new
                 {
                     id = updated.Id ?? "",
                     title = updated.Title ?? "",
                     count = updatedTotal,
+                    memorizedCount = updatedMemorized,
+                    reviewedCount = updatedReviewed,
                     unlearnedCount = Math.Max(0, updatedTotal - updatedMemorized),
                     dueCount = SpacedRepetitionService.CountDue(updated),
                     language = updated.Language ?? "",
@@ -656,15 +676,23 @@ namespace TocflQuiz.Forms
                     return;
                 }
 
+                var selectedCourseIsBeingDeleted = _selectedSet != null &&
+                    string.Equals(_selectedSet.TopicId, id, StringComparison.OrdinalIgnoreCase);
                 bool ok = TopicStorage.DeleteTopic(id);
                 if (!ok)
                 {
-                    SendAlert("Xóa chủ đề thất bại.");
+                    SendAlert("Xóa chủ đề hoặc học phần bên trong thất bại.");
                     return;
                 }
 
+                if (selectedCourseIsBeingDeleted)
+                {
+                    _selectedSet = null;
+                    _toastScheduler?.NotifySelectedSetChanged();
+                }
+
                 SendTopicsToWeb();
-                ReloadAndSendCourses(); // because some study sets' TopicId might have been reset
+                ReloadAndSendCourses();
             }
             catch (Exception ex)
             {

@@ -5,6 +5,7 @@ using Microsoft.Web.WebView2.WinForms;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
 using TocflQuiz.Models.WebViews;
@@ -25,6 +26,15 @@ namespace TocflQuiz.Forms
             _webView.BringToFront();
             InitializeAsync();
         }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        private const int SW_RESTORE = 9;
 
         private bool _initStarted;
 
@@ -49,6 +59,12 @@ namespace TocflQuiz.Forms
                 _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+
+                SupabaseSyncService.Instance.AuthStateChanged += OnAuthStateChanged;
+                SupabaseSyncService.Instance.SyncStateChanged += OnSyncStateChanged;
+                SupabaseSyncService.Instance.LiveMutationFailed += OnLiveMutationFailed;
+                SupabaseSyncService.Instance.RemoteDataChanged += OnRemoteDataChanged;
+                ServerLogService.OnLogAdded += OnServerLogAdded;
 
                 WebViewAssetService.NavigateToPage(_webView, CardFormHomeViewPath);
             }
@@ -76,6 +92,7 @@ namespace TocflQuiz.Forms
                         _isWebReady = true;
                         SendTopicsToWeb();
                         SendCoursesToWeb();
+                        SendAuthStatusToWeb();
                         ExecuteScript($"if(window.setNotifyState) window.setNotifyState({(_toastSettings.Enabled ? "true" : "false")});");
                         BeginPrewarmFeatureViews();
                         break;
@@ -114,6 +131,39 @@ namespace TocflQuiz.Forms
 
                     case "getDashboardStats":
                         SendDashboardStatsToWeb();
+                        SendSrsManagerDataToWeb();
+                        break;
+
+                    case "getSrsManagerData":
+                        SendSrsManagerDataToWeb();
+                        break;
+
+                    case "reviewDueTodayFlashcards":
+                        ShowDueTodayFlashcards(msg.Data);
+                        break;
+
+                    case "reviewDueTodayQuiz":
+                        ShowDueTodayQuiz(msg.Data);
+                        break;
+
+                    case "updateSrsCard":
+                        HandleUpdateSrsCard(msg.Data);
+                        break;
+
+                    case "updateSrsCourse":
+                        HandleUpdateSrsCourse(msg.Data);
+                        break;
+
+                    case "clearSrsCard":
+                        HandleClearSrsCard(msg.Data);
+                        break;
+
+                    case "clearSrsCourse":
+                        HandleClearSrsCourse(msg.Data);
+                        break;
+
+                    case "deleteSrsCard":
+                        HandleDeleteSrsCard(msg.Data);
                         break;
 
                     case "startQuiz":
@@ -163,6 +213,51 @@ namespace TocflQuiz.Forms
 
                     case "saveGeminiSettings":
                         HandleSaveGeminiSettings(msg.Data);
+                        break;
+
+                    case "getAuthStatus":
+                        SendAuthStatusToWeb();
+                        break;
+
+                    case "submitAuthForm":
+                        _ = HandleSubmitAuthFormAsync(msg.Data);
+                        break;
+
+                    case "verifySignupOtp":
+                        _ = HandleVerifySignupOtpAsync(msg.Data);
+                        break;
+
+                    case "resendSignupOtp":
+                        _ = HandleResendSignupOtpAsync(msg.Data);
+                        break;
+
+                    case "submitGoogleLogin":
+                        SupabaseSyncService.Instance.StartGoogleLogin();
+                        break;
+
+                    case "triggerAccountSync":
+                        _ = HandleTriggerAccountSyncAsync(mergeWithLocal: false);
+                        break;
+
+                    case "triggerAccountMerge":
+                        _ = HandleTriggerAccountSyncAsync(mergeWithLocal: true);
+                        break;
+
+                    case "triggerSignOut":
+                        _ = HandleTriggerSignOutAsync();
+                        break;
+
+                    case "getServerLogs":
+                        SendServerLogsToWeb();
+                        break;
+
+                    case "clearServerLogs":
+                        ServerLogService.Clear();
+                        ExecuteScript("if(window.clearServerLogsDisplay) window.clearServerLogsDisplay();");
+                        break;
+
+                    case "openLogFile":
+                        HandleOpenLogFile();
                         break;
 
                     case "exportDatasetBackup":
@@ -215,6 +310,10 @@ namespace TocflQuiz.Forms
                         if (!EnsureApiKeysOrPrompt(requireGemini: true, requirePixabay: false))
                             return;
                         _ = GenerateWritingPracticeAsync(msg.Data);
+                        break;
+
+                    case "synthesizeWritingDictation":
+                        _ = SynthesizeWritingDictationAsync(msg.Data);
                         break;
 
                     case "hintWritingPractice":
@@ -361,6 +460,28 @@ namespace TocflQuiz.Forms
                 });
             }
             catch { }
+        }
+
+        private void HandleOpenLogFile()
+        {
+            try
+            {
+                var logPath = ServerLogService.LogFilePath;
+                if (!File.Exists(logPath))
+                {
+                    ServerLogService.Log("Khởi tạo file log giao tiếp Server.");
+                }
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = logPath,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Không thể mở file log: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void HandleExportDatasetBackup()
@@ -534,6 +655,286 @@ namespace TocflQuiz.Forms
                 });
             }
             catch { }
+        }
+
+        private void OnAuthStateChanged(string? email)
+        {
+            if (InvokeRequired)
+            {
+                Invoke(new Action(() => OnAuthStateChanged(email)));
+                return;
+            }
+            if (email != null)
+            {
+                if (this.WindowState == FormWindowState.Minimized)
+                {
+                    ShowWindow(this.Handle, SW_RESTORE);
+                }
+                this.TopMost = true;
+                this.TopMost = false;
+                SetForegroundWindow(this.Handle);
+                this.Activate();
+                this.Focus();
+                this.BringToFront();
+            }
+            SendAuthStatusToWeb();
+        }
+
+        private void OnSyncStateChanged(bool isSyncing)
+        {
+            if (InvokeRequired)
+            {
+                Invoke(new Action(() => OnSyncStateChanged(isSyncing)));
+                return;
+            }
+            SendAuthStatusToWeb();
+        }
+
+        private void OnRemoteDataChanged()
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(OnRemoteDataChanged));
+                return;
+            }
+
+            LoadAllSets();
+            SendTopicsToWeb();
+            SendCoursesToWeb();
+            SendDashboardStatsToWeb();
+            SendSrsManagerDataToWeb();
+
+            if (_currentWinView == _flashcardsView && _flashcardsView != null)
+            {
+                _flashcardsView.RefreshActiveSetIfNeeded();
+            }
+        }
+
+        private void UnregisterAuthEvents()
+        {
+            SupabaseSyncService.Instance.AuthStateChanged -= OnAuthStateChanged;
+            SupabaseSyncService.Instance.SyncStateChanged -= OnSyncStateChanged;
+            SupabaseSyncService.Instance.LiveMutationFailed -= OnLiveMutationFailed;
+            SupabaseSyncService.Instance.RemoteDataChanged -= OnRemoteDataChanged;
+            ServerLogService.OnLogAdded -= OnServerLogAdded;
+        }
+
+        private void OnServerLogAdded(string logLine)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => OnServerLogAdded(logLine)));
+                return;
+            }
+            var json = JsonSerializer.Serialize(logLine);
+            ExecuteScript($"if(window.handleIncomingServerLog) window.handleIncomingServerLog({json});");
+        }
+
+        private void SendServerLogsToWeb()
+        {
+            List<string> logsCopy;
+            lock (ServerLogService.Logs)
+            {
+                logsCopy = new List<string>(ServerLogService.Logs);
+            }
+            var json = JsonSerializer.Serialize(logsCopy);
+            ExecuteScript($"if(window.loadServerLogs) window.loadServerLogs({json});");
+        }
+
+        private void OnLiveMutationFailed(string message)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => OnLiveMutationFailed(message)));
+                return;
+            }
+            SendAlert($"Không cập nhật được thay đổi lên server: {message}");
+        }
+
+        private void SendAuthStatusToWeb()
+        {
+            var syncService = SupabaseSyncService.Instance;
+            var payload = JsonSerializer.Serialize(new
+            {
+                isLoggedIn = syncService.IsLoggedIn,
+                email = syncService.CurrentUserEmail,
+                displayName = syncService.CurrentUserDisplayName,
+                avatarUrl = syncService.CurrentUserAvatarUrl,
+                isSyncing = syncService.IsSyncing
+            });
+            ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({payload});");
+        }
+
+        private async Task HandleSubmitAuthFormAsync(string? dataJson)
+        {
+            if (string.IsNullOrWhiteSpace(dataJson)) return;
+            try
+            {
+                using var doc = JsonDocument.Parse(dataJson);
+                var root = doc.RootElement;
+                var email = root.GetProperty("email").GetString() ?? "";
+                var password = root.GetProperty("password").GetString() ?? "";
+                var isSignUp = root.GetProperty("isSignUp").GetBoolean();
+
+                string? error;
+                if (isSignUp)
+                {
+                    error = await SupabaseSyncService.Instance.SignUpAsync(email, password);
+                    if (error == null)
+                    {
+                        var emailJson = JsonSerializer.Serialize(email);
+                        ExecuteScript($"if(window.showSignupOtp) window.showSignupOtp({emailJson});");
+                        ExecuteScript("if(window.setAuthError) window.setAuthError('Đăng ký thành công! Hãy kiểm tra hộp thư email của bạn để xác thực.');");
+                        return;
+                    }
+                }
+                else
+                {
+                    error = await SupabaseSyncService.Instance.SignInAsync(email, password);
+                }
+
+                if (error != null)
+                {
+                    ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(error)});");
+                }
+                else
+                {
+                    ExecuteScript("closeAuthModal();");
+                    SendAuthStatusToWeb();
+                }
+            }
+            catch (Exception ex)
+            {
+                ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(ex.Message)});");
+            }
+        }
+
+        private async Task HandleVerifySignupOtpAsync(string? dataJson)
+        {
+            if (string.IsNullOrWhiteSpace(dataJson)) return;
+            try
+            {
+                using var doc = JsonDocument.Parse(dataJson);
+                var root = doc.RootElement;
+                var email = root.TryGetProperty("email", out var emailProp) ? emailProp.GetString() ?? "" : "";
+                var token = root.TryGetProperty("token", out var tokenProp) ? tokenProp.GetString() ?? "" : "";
+                var error = await SupabaseSyncService.Instance.VerifySignUpOtpAsync(email, token);
+
+                if (error != null)
+                {
+                    ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(error)});");
+                    return;
+                }
+
+                ExecuteScript("closeAuthModal();");
+                SendAuthStatusToWeb();
+            }
+            catch (Exception ex)
+            {
+                ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(ex.Message)});");
+            }
+        }
+
+        private async Task HandleResendSignupOtpAsync(string? dataJson)
+        {
+            if (string.IsNullOrWhiteSpace(dataJson)) return;
+            try
+            {
+                using var doc = JsonDocument.Parse(dataJson);
+                var email = doc.RootElement.TryGetProperty("email", out var emailProp)
+                    ? emailProp.GetString() ?? ""
+                    : "";
+                var error = await SupabaseSyncService.Instance.ResendSignUpOtpAsync(email);
+                var message = error ?? "Đã gửi lại mã xác nhận. Hãy kiểm tra hộp thư và Spam.";
+                ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(message)});");
+            }
+            catch (Exception ex)
+            {
+                ExecuteScript($"if(window.setAuthError) window.setAuthError({JsonSerializer.Serialize(ex.Message)});");
+            }
+        }
+
+        private async Task HandleTriggerAccountSyncAsync(bool mergeWithLocal)
+        {
+            try
+            {
+                var syncingPayload = JsonSerializer.Serialize(new
+                {
+                    isLoggedIn = SupabaseSyncService.Instance.IsLoggedIn,
+                    email = SupabaseSyncService.Instance.CurrentUserEmail,
+                    displayName = SupabaseSyncService.Instance.CurrentUserDisplayName,
+                    avatarUrl = SupabaseSyncService.Instance.CurrentUserAvatarUrl,
+                    isSyncing = true,
+                    status = "syncing",
+                    message = mergeWithLocal ? "Đang merge dữ liệu..." : "Đang tải dữ liệu DB để thay thế local..."
+                });
+                ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({syncingPayload});");
+
+                var result = await SupabaseSyncService.Instance.PullRemoteDataAsync(mergeWithLocal);
+                
+                if (result.HasError)
+                {
+                    var errorPayload = JsonSerializer.Serialize(new
+                    {
+                        isLoggedIn = SupabaseSyncService.Instance.IsLoggedIn,
+                        email = SupabaseSyncService.Instance.CurrentUserEmail,
+                        displayName = SupabaseSyncService.Instance.CurrentUserDisplayName,
+                        avatarUrl = SupabaseSyncService.Instance.CurrentUserAvatarUrl,
+                        isSyncing = false,
+                        syncSucceeded = false,
+                        syncMessage = result.Error,
+                        syncDetails = result.DetailedLog
+                    });
+                    ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({errorPayload});");
+                }
+                else
+                {
+                    var successPayload = JsonSerializer.Serialize(new
+                    {
+                        isLoggedIn = SupabaseSyncService.Instance.IsLoggedIn,
+                        email = SupabaseSyncService.Instance.CurrentUserEmail,
+                        displayName = SupabaseSyncService.Instance.CurrentUserDisplayName,
+                        avatarUrl = SupabaseSyncService.Instance.CurrentUserAvatarUrl,
+                        isSyncing = false,
+                        syncSucceeded = true,
+                        syncMessage = result.DownloadSummary,
+                        syncDetails = result.DetailedLog
+                    });
+                    ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({successPayload});");
+
+                    LoadAllSets();
+                    SendTopicsToWeb();
+                    SendCoursesToWeb();
+                    SendDashboardStatsToWeb();
+                    SendSrsManagerDataToWeb();
+                }
+            }
+            catch (Exception ex)
+            {
+                var errorPayload = JsonSerializer.Serialize(new
+                {
+                    isLoggedIn = SupabaseSyncService.Instance.IsLoggedIn,
+                    email = SupabaseSyncService.Instance.CurrentUserEmail,
+                    displayName = SupabaseSyncService.Instance.CurrentUserDisplayName,
+                    avatarUrl = SupabaseSyncService.Instance.CurrentUserAvatarUrl,
+                    isSyncing = false,
+                    syncSucceeded = false,
+                    syncMessage = ex.Message
+                });
+                ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({errorPayload});");
+            }
+        }
+
+        private async Task HandleTriggerSignOutAsync()
+        {
+            await SupabaseSyncService.Instance.SignOutAsync();
+            LoadAllSets();
+            SendTopicsToWeb();
+            SendCoursesToWeb();
+            SendDashboardStatsToWeb();
+            SendSrsManagerDataToWeb();
+            SendAuthStatusToWeb();
         }
     }
 }

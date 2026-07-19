@@ -14,6 +14,7 @@ let state = {
   canNext: false,
   showCompletion: false,
   completion: {},
+  vocabRows: [],
   srs: {
     level: 0,
     dueDate: '',
@@ -187,7 +188,7 @@ function sendAction(action, data) {
     return;
   }
 
-  if (action === 'prev') playCardTransition('prev');
+  if (action === 'prev' || action === 'return') playCardTransition('prev');
   else if (action === 'next') playCardTransition('next');
 
   window.chrome.webview.postMessage(JSON.stringify(payload));

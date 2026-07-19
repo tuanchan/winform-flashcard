@@ -25,6 +25,7 @@ namespace TocflQuiz.Controls.Features
         {
             if (_set == null) return;
 
+            var current = GetCurrentQuizPreference();
             SettingsService.SaveQuizPreference(
                 _set.Id,
                 _set.FolderName,
@@ -35,7 +36,35 @@ namespace TocflQuiz.Controls.Features
                     AnswerMode = answerMode,
                     Multi = multi,
                     Essay = essay,
-                    Sentence = sentence
+                    Sentence = sentence,
+                    LearnMultipleChoice = current.LearnMultipleChoice,
+                    LearnWriting = current.LearnWriting,
+                    LearnFlashcard = current.LearnFlashcard
+                });
+        }
+
+        private void SaveCurrentLearnPreference(bool multipleChoice, bool writing, bool flashcard)
+        {
+            if (_set == null) return;
+
+            if (!multipleChoice && !writing && !flashcard)
+                multipleChoice = true;
+
+            var current = GetCurrentQuizPreference();
+            SettingsService.SaveQuizPreference(
+                _set.Id,
+                _set.FolderName,
+                _set.Title,
+                new QuizPreference
+                {
+                    Count = current.Count,
+                    AnswerMode = current.AnswerMode,
+                    Multi = current.Multi,
+                    Essay = current.Essay,
+                    Sentence = current.Sentence,
+                    LearnMultipleChoice = multipleChoice,
+                    LearnWriting = writing,
+                    LearnFlashcard = flashcard
                 });
         }
 
@@ -51,7 +80,7 @@ namespace TocflQuiz.Controls.Features
             int answerMode = TryGetInt(data, "answerMode", 0);
             bool multi = TryGetBool(data, "multi", true);
             bool essay = TryGetBool(data, "essay", false);
-            bool sentence = TryGetBool(data, "sentence", false);
+            bool sentence = false;
 
             if (sentence)
             {
@@ -102,7 +131,10 @@ namespace TocflQuiz.Controls.Features
             int answerMode = Math.Max(0, Math.Min(pref.AnswerMode, 2));
             bool multi = pref.Multi;
             bool essay = pref.Essay;
-            bool sentence = pref.Sentence;
+            bool sentence = false;
+            bool learnMultipleChoice = pref.LearnMultipleChoice;
+            bool learnWriting = pref.LearnWriting;
+            bool learnFlashcard = pref.LearnFlashcard;
 
             if (sentence)
             {
@@ -113,6 +145,9 @@ namespace TocflQuiz.Controls.Features
             if (!multi && !essay && !sentence)
                 multi = true;
 
+            if (!learnMultipleChoice && !learnWriting && !learnFlashcard)
+                learnMultipleChoice = true;
+
             Post("setupDefaults", new
             {
                 max,
@@ -121,6 +156,13 @@ namespace TocflQuiz.Controls.Features
                 multi,
                 essay,
                 sentence,
+                match = false,
+                learnSettings = new
+                {
+                    mc = learnMultipleChoice,
+                    write = learnWriting,
+                    flash = learnFlashcard
+                },
                 sourceLanguage = GetSourceLanguageLabel(),
                 answerModeOptions = new[]
                 {

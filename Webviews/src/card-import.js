@@ -138,13 +138,15 @@
     });
   }
 
+  let pendingDefaultTopicId = '';
+
   window.handleTopicsLoaded = function (jsonStr) {
     try {
       const topics = JSON.parse(jsonStr);
       if (!topics) return;
 
       if (ddTopicMenu) {
-        const currentVal = selTopic.value;
+        const currentVal = pendingDefaultTopicId || selTopic.value;
         ddTopicMenu.innerHTML = topics.map(topic => {
           const isActive = topic.id === currentVal;
           return `<div class="ddItem${isActive ? ' active' : ''}" data-value="${escapeAttr(topic.id)}">${escapeHtml(topic.title)}</div>`;
@@ -168,14 +170,20 @@
   };
 
   window.setDefaultTopic = function (topicId) {
-    if (!topicId || !selTopic) return;
-    selTopic.value = topicId;
+    if (!selTopic) return;
+    pendingDefaultTopicId = topicId || '';
+    selTopic.value = pendingDefaultTopicId;
     if (ddTopicMenu) {
-      const item = ddTopicMenu.querySelector(`.ddItem[data-value="${topicId}"]`);
+      const item = pendingDefaultTopicId
+        ? ddTopicMenu.querySelector(`.ddItem[data-value="${pendingDefaultTopicId}"]`)
+        : null;
       if (item) {
         ddTopicMenu.querySelectorAll('.ddItem').forEach(i => i.classList.remove('active'));
         item.classList.add('active');
         ddTopicText.textContent = item.textContent;
+      } else if (!pendingDefaultTopicId) {
+        ddTopicMenu.querySelectorAll('.ddItem').forEach(i => i.classList.remove('active'));
+        ddTopicText.textContent = 'Chọn chủ đề...';
       }
     }
   };

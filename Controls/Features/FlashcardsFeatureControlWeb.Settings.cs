@@ -32,8 +32,10 @@ namespace TocflQuiz.Controls.Features
                     RebuildOrder(true);
                 }
 
-                _ttsEnabled = false;
-                _autoPronounce = false;
+                _ttsEnabled = root.TryGetProperty("ttsEnabled", out var tts) && tts.GetBoolean();
+                _autoPronounce = root.TryGetProperty("autoPronounce", out var autoPronounce) && autoPronounce.GetBoolean();
+                if (_autoPronounce)
+                    _ttsEnabled = true;
 
                 if (root.TryGetProperty("frontSide", out var fs))
                 {

@@ -122,6 +122,99 @@ namespace TocflQuiz.Controls.Features
             }
         }
 
+        private async Task AskGeminiQuestionAsync(string question)
+        {
+            try
+            {
+                if (!EnsureApiKeysOrPrompt(requireGemini: true, requirePixabay: false))
+                {
+                    ShowGeminiQuestionError("Đã dừng hỏi. Hãy cài đặt Gemini API key rồi thử lại.");
+                    return;
+                }
+
+                if (_set?.Items == null || _order.Count == 0)
+                {
+                    ShowGeminiQuestionError("Chưa có thẻ để hỏi Gemini.");
+                    return;
+                }
+
+                var cleanQuestion = (question ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(cleanQuestion))
+                {
+                    ShowGeminiQuestionError("Nhập câu hỏi trước khi gửi.");
+                    return;
+                }
+
+                var item = _set.Items[_order[_index]];
+                var answer = await GeminiService.AnswerFlashcardQuestionAsync(_set, item, cleanQuestion);
+                var json = JsonSerializer.Serialize(new { answer }, GeminiJsonOptions);
+                ExecuteScript($"if(window.showGeminiQuestionAnswer) window.showGeminiQuestionAnswer({json});");
+            }
+            catch (Exception ex)
+            {
+                if (SettingsService.IsLikelyApiKeyError(ex.Message))
+                    PromptApiKeys();
+                ShowGeminiQuestionError(ex.Message);
+            }
+        }
+
+        private void ShowGeminiQuestionError(string message)
+        {
+            var json = JsonSerializer.Serialize(message ?? "Không trả lời được câu hỏi.", GeminiJsonOptions);
+            ExecuteScript($"if(window.showGeminiQuestionError) window.showGeminiQuestionError({json});");
+        }
+
+        private async Task GenerateEditMeaningsAsync(string term)
+        {
+            try
+            {
+                if (!EnsureApiKeysOrPrompt(requireGemini: true, requirePixabay: false))
+                {
+                    SendEditGeminiError("meaning", "Chưa cấu hình Gemini API key.");
+                    return;
+                }
+
+                var meanings = await GeminiService.GenerateMeaningSuggestionsAsync(term);
+                if (meanings.Count == 0)
+                    throw new InvalidOperationException("Gemini chưa tìm được nghĩa phù hợp.");
+
+                var json = JsonSerializer.Serialize(new { term = (term ?? "").Trim(), meanings }, GeminiJsonOptions);
+                ExecuteScript($"if(window.showEditGeminiMeanings) window.showEditGeminiMeanings({json});");
+            }
+            catch (Exception ex)
+            {
+                if (SettingsService.IsLikelyApiKeyError(ex.Message)) PromptApiKeys();
+                SendEditGeminiError("meaning", ex.Message);
+            }
+        }
+
+        private async Task GenerateEditPronunciationAsync(string term)
+        {
+            try
+            {
+                if (!EnsureApiKeysOrPrompt(requireGemini: true, requirePixabay: false))
+                {
+                    SendEditGeminiError("pronunciation", "Chưa cấu hình Gemini API key.");
+                    return;
+                }
+
+                var pronunciation = await GeminiService.GeneratePronunciationAsync(term);
+                var json = JsonSerializer.Serialize(new { term = (term ?? "").Trim(), pronunciation }, GeminiJsonOptions);
+                ExecuteScript($"if(window.showEditGeminiPronunciation) window.showEditGeminiPronunciation({json});");
+            }
+            catch (Exception ex)
+            {
+                if (SettingsService.IsLikelyApiKeyError(ex.Message)) PromptApiKeys();
+                SendEditGeminiError("pronunciation", ex.Message);
+            }
+        }
+
+        private void SendEditGeminiError(string target, string message)
+        {
+            var json = JsonSerializer.Serialize(new { target, message }, GeminiJsonOptions);
+            ExecuteScript($"if(window.showEditGeminiError) window.showEditGeminiError({json});");
+        }
+
         private bool EnsureApiKeysOrPrompt(bool requireGemini, bool requirePixabay)
         {
             var missingGemini = requireGemini && !SettingsService.HasGeminiApiKey();

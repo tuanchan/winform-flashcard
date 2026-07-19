@@ -13,7 +13,6 @@ namespace TocflQuiz.Controls.Features
     {
         private async Task PlaySoundAsync()
         {
-            if (!_ttsEnabled) return;
             if (_set?.Items == null || _order.Count == 0) return;
 
             var itemIndex = _order[_index];
@@ -32,6 +31,15 @@ namespace TocflQuiz.Controls.Features
             var item = _set.Items[itemIndex];
             var text = item.Term ?? "";
 
+            await PlayTextAsync(text);
+        }
+
+        private async Task PlayItemAudioAsync(int itemIndex)
+        {
+            if (_set?.Items == null) return;
+            if (itemIndex < 0 || itemIndex >= _set.Items.Count) return;
+
+            var text = _set.Items[itemIndex].Term ?? "";
             await PlayTextAsync(text);
         }
 

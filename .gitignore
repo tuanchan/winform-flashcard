@@ -27,9 +27,20 @@ Desktop.ini
 # Publish
 publish/
 Publish/
+InstallerOutput/
 *.zip
 *.rar
+
+# Local/reference workspaces and temporary backups
+codebase/
+Tools/
+*.bak
+zipprj.bat
 
 # NuGet
 *.nupkg
 packages/
+
+# Generated Python cache (bundled Edge TTS runtime does not need these)
+__pycache__/
+*.py[cod]

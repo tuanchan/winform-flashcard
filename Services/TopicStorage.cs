@@ -78,6 +78,7 @@ namespace TocflQuiz.Services
             }
 
             SaveAllTopics(topics);
+            SupabaseSyncService.Instance.NotifyLocalTopicSaved(topic);
         }
 
         public static bool DeleteTopic(string topicId)
@@ -90,26 +91,24 @@ namespace TocflQuiz.Services
             if (target == null)
                 return false;
 
-            topics.Remove(target);
-            SaveAllTopics(topics);
-
-            // Update any CardSets using this topic to remove the reference
-            try
+            // Delete every course in this topic first. CardSetStorage also queues
+            // a soft-delete for each linked remote course on Supabase.
+            var relatedSets = CardSetStorage.LoadAllSetsSafe()
+                .Where(set => string.Equals(set.TopicId, topicId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var set in relatedSets)
             {
-                var sets = CardSetStorage.LoadAllSetsSafe();
-                foreach (var set in sets)
+                var setId = !string.IsNullOrWhiteSpace(set.Id) ? set.Id : set.FolderName;
+                if (string.IsNullOrWhiteSpace(setId) || !CardSetStorage.DeleteSetById(setId))
                 {
-                    if (string.Equals(set.TopicId, topicId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        set.TopicId = null;
-                        CardSetStorage.SaveSetJson(set);
-                    }
+                    System.Diagnostics.Debug.WriteLine($"Could not delete course '{set.Title}' while deleting topic '{target.Title}'.");
+                    return false;
                 }
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error removing topic references from cardsets: {ex.Message}");
-            }
+
+            topics.Remove(target);
+            SaveAllTopics(topics);
+            SupabaseSyncService.Instance.NotifyLocalTopicDeleted(target);
 
             return true;
         }

@@ -77,11 +77,49 @@ namespace TocflQuiz.Services
             return true;
         }
 
+        /// <summary>
+        /// Adds a card completed in Learn mode to SRS exactly once.  Learn mode can
+        /// require several correct answers in the browser, so applying a normal
+        /// review for every answer either advances the schedule too quickly or is
+        /// ignored once the first answer makes the card not due.
+        /// </summary>
+        public static bool MarkLearned(CardSet? set, string? cardKey, DateTime? now = null)
+        {
+            if (set == null || string.IsNullOrWhiteSpace(cardKey))
+                return false;
+
+            set.Items = CardSetStorage.LoadVocabularyItems(set);
+            var item = set.Items.FirstOrDefault(x => CardSetStorage.BuildCardKey(x) == cardKey);
+            // A Due Today card is already reviewed by definition.  Learn mode
+            // sends this only when the card is mastered, so ApplyReview records
+            // exactly one new review and advances its existing SRS schedule.
+            if (item == null)
+                return false;
+
+            if (!ApplyReview(item, FlashcardReviewResult.Good, now))
+                return false;
+
+            SaveVocabularyAndStudyCopies(set, item, cardKey);
+            return true;
+        }
+
         public static object BuildStatus(CardItem? item, DateTime? now = null)
         {
             var current = now ?? DateTime.Now;
             var due = ParseDate(item?.SrsDueDate) ?? current;
-            var isDue = due <= current;
+            
+            bool isDue;
+            if (item == null)
+            {
+                isDue = true;
+            }
+            else
+            {
+                isDue = item.SrsLevel == 0
+                    ? due <= current
+                    : due.Date <= current.Date;
+            }
+
             var level = Math.Max(0, item?.SrsLevel ?? 0);
             var text = isDue
                 ? $"SRS Lv {level} - due"
@@ -110,7 +148,68 @@ namespace TocflQuiz.Services
                 : CardSetStorage.LoadVocabularyItems(set);
             var current = now ?? DateTime.Now;
 
-            return items.Count(item => IsDue(item, current));
+            return items.Count(item => IsDueReviewed(item, current));
+        }
+
+        public static bool IsReviewed(CardItem? item)
+            => item != null
+               && (item.SrsReviewCount > 0
+                   || item.SrsLevel > 0
+                   || !string.IsNullOrWhiteSpace(item.SrsLastReviewedAt)
+                   // A level-0 card is a valid SRS state after an "Again"
+                   // response or a manual schedule.  It may legitimately have
+                   // no review count yet, so keep its explicitly saved due date.
+                   || !string.IsNullOrWhiteSpace(item.SrsDueDate));
+
+        public static bool IsDueReviewed(CardItem? item, DateTime? now = null)
+        {
+            if (!IsReviewed(item))
+                return false;
+
+            var due = ParseDate(item!.SrsDueDate);
+            if (due == null)
+                return false;
+
+            var current = now ?? DateTime.Now;
+            if (item.SrsLevel == 0)
+            {
+                return due.Value <= current;
+            }
+            return due.Value.Date <= current.Date;
+        }
+
+        public static DateTime? GetDueDate(CardItem? item)
+        {
+            if (!IsReviewed(item))
+                return null;
+
+            return ParseDate(item!.SrsDueDate);
+        }
+
+        public static void SetSrs(CardItem? item, int level, DateTime? dueDate, int reviewCount, int lapseCount)
+        {
+            if (item == null)
+                return;
+
+            item.SrsLevel = Math.Max(0, Math.Min(level, LevelDays.Length - 1));
+            item.SrsDueDate = dueDate?.ToString("O", CultureInfo.InvariantCulture);
+            item.SrsLastReviewedAt = reviewCount > 0
+                ? DateTime.Now.ToString("O", CultureInfo.InvariantCulture)
+                : null;
+            item.SrsReviewCount = Math.Max(0, reviewCount);
+            item.SrsLapseCount = Math.Max(0, lapseCount);
+        }
+
+        public static void ClearSrs(CardItem? item)
+        {
+            if (item == null)
+                return;
+
+            item.SrsLevel = 0;
+            item.SrsDueDate = null;
+            item.SrsLastReviewedAt = null;
+            item.SrsReviewCount = 0;
+            item.SrsLapseCount = 0;
         }
 
         public static void CopySrs(CardItem source, CardItem target)
@@ -125,7 +224,14 @@ namespace TocflQuiz.Services
         private static bool IsDue(CardItem item, DateTime now)
         {
             var due = ParseDate(item.SrsDueDate);
-            return due == null || due.Value <= now;
+            if (due == null)
+                return true;
+
+            if (item.SrsLevel == 0)
+            {
+                return due.Value <= now;
+            }
+            return due.Value.Date <= now.Date;
         }
 
         private static DateTime? ParseDate(string? value)
@@ -141,8 +247,7 @@ namespace TocflQuiz.Services
             if (!string.IsNullOrWhiteSpace(set.VocabsFilePath))
                 CardSetStorage.WriteCardsToFile(set.VocabsFilePath, set.Items);
 
-            if (!string.IsNullOrWhiteSpace(set.ConfigFilePath))
-                CardSetStorage.SaveSetJson(set);
+            CardSetStorage.SaveSetJson(set);
 
             if (string.IsNullOrWhiteSpace(set.NotYetFilePath) || !File.Exists(set.NotYetFilePath))
                 return;

@@ -13,5 +13,8 @@ namespace TocflQuiz.Models
         public bool Multi { get; set; } = true;
         public bool Essay { get; set; } = false;
         public bool Sentence { get; set; } = false;
+        public bool LearnMultipleChoice { get; set; } = true;
+        public bool LearnWriting { get; set; } = true;
+        public bool LearnFlashcard { get; set; } = false;
     }
 }

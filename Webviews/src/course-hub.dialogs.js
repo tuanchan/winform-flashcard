@@ -31,7 +31,7 @@ window.requestDeleteTopic = function (topic) {
     document.getElementById("confirmBody").innerHTML =
         `Bạn có chắc chắn muốn xóa chủ đề:<br>` +
         `<b>${escapeHtml(topic.title)}</b>?<br>` +
-        `<span style="color:var(--muted)">Các học phần trong chủ đề này sẽ được chuyển về "Chủ đề mặc định". Hành động này không thể hoàn tác.</span>`;
+        `<span style="color:var(--danger)">Tất cả học phần trong chủ đề này cũng sẽ bị xóa. Hành động này không thể hoàn tác.</span>`;
     openConfirm();
 };
 

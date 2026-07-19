@@ -84,11 +84,331 @@ window.openAppSettings = function () {
     const overlay = document.getElementById("appSettingsOverlay");
     if (overlay) overlay.classList.add("show");
     sendToBackend("getGeminiSettings");
+    sendToBackend("getAuthStatus");
+    sendToBackend("getServerLogs");
 };
 
 window.closeAppSettings = function () {
     const overlay = document.getElementById("appSettingsOverlay");
     if (overlay) overlay.classList.remove("show");
+};
+
+function getLogColor(message) {
+    if (/lỗi/i.test(message) || /fail/i.test(message) || /error/i.test(message)) {
+        return "#ff8585";
+    }
+    if (/thành công/i.test(message) || /success/i.test(message) || /hoàn tất/i.test(message)) {
+        return "#85ff85";
+    }
+    const content = message.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, "");
+    if (content.startsWith("Sync:")) {
+        return "#85d7ff";
+    }
+    if (content.startsWith("Realtime:")) {
+        return "#ffd385";
+    }
+    if (content.startsWith("Auth:")) {
+        return "#e185ff";
+    }
+    return "#a1b0cb";
+}
+
+function formatLogItem(logLine) {
+    if (!logLine) return "";
+    const color = getLogColor(logLine);
+    const timeMatch = logLine.match(/^(\[\d{2}:\d{2}:\d{2}\])\s*(.*)$/);
+    if (timeMatch) {
+        return `<div style="margin-bottom: 4px; color: ${color};"><span style="color: #6272a4; margin-right: 8px;">${timeMatch[1]}</span>${timeMatch[2]}</div>`;
+    }
+    return `<div style="margin-bottom: 4px; color: ${color};">${logLine}</div>`;
+}
+
+window.loadServerLogs = function (logs) {
+    const container = document.getElementById("serverLogsContainer");
+    if (!container) return;
+    if (!logs || logs.length === 0) {
+        container.innerHTML = `<div style="color: var(--color-text-desc); font-style: italic;">Chưa có bản ghi log nào...</div>`;
+        return;
+    }
+    container.innerHTML = logs.map(formatLogItem).join("");
+    container.scrollTop = container.scrollHeight;
+};
+
+window.handleIncomingServerLog = function (logLine) {
+    if (logLine === "CLEAR") {
+        window.clearServerLogsDisplay();
+        return;
+    }
+    const container = document.getElementById("serverLogsContainer");
+    if (!container) return;
+    
+    // Remove placeholder if present
+    const placeholder = container.querySelector("div");
+    if (placeholder && placeholder.style.fontStyle === "italic") {
+        container.innerHTML = "";
+    }
+    
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = formatLogItem(logLine);
+    container.appendChild(wrapper.firstChild);
+    
+    // Limit to 1000 items in DOM
+    while (container.children.length > 1000) {
+        container.removeChild(container.firstChild);
+    }
+    
+    container.scrollTop = container.scrollHeight;
+};
+
+window.openLogFile = function () {
+    sendToBackend("openLogFile");
+};
+
+window.clearServerLogs = function () {
+    if (window.confirm("Bạn có chắc chắn muốn xóa toàn bộ log không?")) {
+        sendToBackend("clearServerLogs");
+    }
+};
+
+window.clearServerLogsDisplay = function () {
+    const container = document.getElementById("serverLogsContainer");
+    if (container) {
+        container.innerHTML = `<div style="color: var(--color-text-desc); font-style: italic;">Chưa có bản ghi log nào...</div>`;
+    }
+};
+
+let isSignUpMode = false;
+let pendingSignupOtpEmail = "";
+
+window.showAuthModal = function (isSignUp) {
+    isSignUpMode = !!isSignUp;
+    pendingSignupOtpEmail = "";
+    const overlay = document.getElementById("appAuthOverlay");
+    if (overlay) overlay.classList.add("show");
+
+    document.getElementById("authModalTitle").textContent = isSignUpMode ? "Đăng ký" : "Đăng nhập";
+    document.getElementById("authSubmitBtn").textContent = isSignUpMode ? "Đăng ký" : "Đăng nhập";
+    document.getElementById("authToggleModeBtn").textContent = isSignUpMode ? "Đăng nhập với tài khoản có sẵn" : "Chưa có tài khoản? Đăng ký";
+    
+    // Clear inputs and error
+    document.getElementById("authEmail").value = "";
+    document.getElementById("authPassword").value = "";
+    document.getElementById("authOtp").value = "";
+    document.getElementById("authCredentialsFields").style.display = "block";
+    document.getElementById("authOtpFields").style.display = "none";
+    document.getElementById("authButtonsColumn").style.display = "flex";
+    document.getElementById("authToggleModeBtn").style.display = "inline-flex";
+    const errorEl = document.getElementById("authError");
+    if (errorEl) {
+        errorEl.style.display = "none";
+        errorEl.textContent = "";
+    }
+};
+
+window.closeAuthModal = function () {
+    const overlay = document.getElementById("appAuthOverlay");
+    if (overlay) overlay.classList.remove("show");
+};
+
+window.toggleAuthMode = function () {
+    window.showAuthModal(!isSignUpMode);
+};
+
+window.submitAuthForm = function () {
+    const email = document.getElementById("authEmail").value.trim();
+    const password = document.getElementById("authPassword").value;
+    const errorEl = document.getElementById("authError");
+
+    if (!email) {
+        errorEl.textContent = "Vui lòng nhập email.";
+        errorEl.style.display = "block";
+        return;
+    }
+    if (password.length < 6) {
+        errorEl.textContent = "Mật khẩu phải từ 6 ký tự trở lên.";
+        errorEl.style.display = "block";
+        return;
+    }
+
+    errorEl.style.display = "none";
+    sendToBackend("submitAuthForm", { email, password, isSignUp: isSignUpMode });
+};
+
+window.showSignupOtp = function (email) {
+    pendingSignupOtpEmail = String(email || "").trim();
+    document.getElementById("authModalTitle").textContent = "Xác nhận email";
+    document.getElementById("authCredentialsFields").style.display = "none";
+    document.getElementById("authOtpFields").style.display = "block";
+    document.getElementById("authButtonsColumn").style.display = "none";
+    document.getElementById("authToggleModeBtn").style.display = "none";
+    document.getElementById("authOtpEmail").textContent = pendingSignupOtpEmail;
+    const errorEl = document.getElementById("authError");
+    if (errorEl) {
+        errorEl.style.display = "none";
+        errorEl.textContent = "";
+    }
+    document.getElementById("authOtp").focus();
+};
+
+window.verifySignupOtp = function () {
+    const token = document.getElementById("authOtp").value.trim();
+    const errorEl = document.getElementById("authError");
+    if (!pendingSignupOtpEmail) {
+        window.showAuthModal(true);
+        return;
+    }
+    if (!/^\d{8}$/.test(token)) {
+        errorEl.textContent = "Vui lòng nhập đúng 8 chữ số.";
+        errorEl.style.display = "block";
+        return;
+    }
+    errorEl.style.display = "none";
+    sendToBackend("verifySignupOtp", { email: pendingSignupOtpEmail, token });
+};
+
+window.resendSignupOtp = function () {
+    const errorEl = document.getElementById("authError");
+    if (!pendingSignupOtpEmail) {
+        window.showAuthModal(true);
+        return;
+    }
+    errorEl.style.display = "none";
+    sendToBackend("resendSignupOtp", { email: pendingSignupOtpEmail });
+};
+
+window.submitGoogleLogin = function () {
+    sendToBackend("submitGoogleLogin");
+};
+
+window.triggerAccountSync = function () {
+    const accepted = window.confirm(
+        "ĐỒNG BỘ TỪ DB SẼ XÓA VÀ THAY THẾ TOÀN BỘ DỮ LIỆU LOCAL.\n\n" +
+        "Chỉ dữ liệu đang có trên tài khoản server được tải xuống. Dữ liệu local cũ chưa merge sẽ mất.\n\n" +
+        "Bạn có chắc muốn tiếp tục?"
+    );
+    if (!accepted) return;
+    sendToBackend("triggerAccountSync");
+};
+
+window.triggerAccountMerge = function () {
+    const accepted = window.confirm(
+        "Merge sẽ giữ dữ liệu local và tải thêm dữ liệu từ DB. " +
+        "Học phần local trùng tên sẽ được đánh dấu cảnh báo màu vàng. Tiếp tục?"
+    );
+    if (!accepted) return;
+    sendToBackend("triggerAccountMerge");
+};
+
+window.triggerSignOut = function () {
+    sendToBackend("triggerSignOut");
+};
+
+window.setAuthError = function (message) {
+    const errorEl = document.getElementById("authError");
+    if (errorEl) {
+        errorEl.textContent = message;
+        errorEl.style.display = "block";
+    }
+};
+
+window.updateAuthDisplay = function (info) {
+    const loggedOutEl = document.getElementById("accountLoggedOutContent");
+    const loggedInEl = document.getElementById("accountLoggedInContent");
+    const emailEl = document.getElementById("userEmail");
+    const nameEl = document.getElementById("userDisplayName");
+    const avatarEl = document.getElementById("userAvatar");
+    const syncStatusEl = document.getElementById("accountSyncStatus");
+    const syncMsgEl = document.getElementById("syncStatusMessage");
+    const syncDescEl = document.getElementById("syncStatusDesc");
+    const syncProgressEl = document.getElementById("syncProgressBarContainer");
+    const syncBtnTextEl = document.getElementById("syncBtnText");
+    const syncIconEl = document.getElementById("syncStatusIcon");
+    const mergeBtnEl = document.getElementById("btnMergeData");
+    const syncLogDetailsEl = document.getElementById("syncLogDetails");
+    const syncLogContentEl = document.getElementById("syncLogContent");
+
+    if (!loggedOutEl || !loggedInEl) return;
+
+    if (info.isLoggedIn) {
+        loggedOutEl.style.display = "none";
+        loggedInEl.style.display = "block";
+        if (emailEl) emailEl.textContent = info.email || "";
+        if (nameEl) nameEl.textContent = info.displayName || info.email.split("@")[0] || "Người dùng";
+        
+        if (avatarEl) {
+            if (info.avatarUrl) {
+                avatarEl.innerHTML = `<img src="${info.avatarUrl}" alt="Avatar" onerror="this.outerHTML='<img src=\'icon/circle-user-regular-full.svg\' class=\'user-avatar-fallback-img\' alt=\'User\' style=\'width:100%;height:100%;object-fit:cover;\'/>'"/>`;
+            } else {
+                avatarEl.innerHTML = '<img src="icon/circle-user-regular-full.svg" class="user-avatar-fallback-img" alt="User" style="width:100%;height:100%;object-fit:cover;" />';
+            }
+        }
+
+        const authOverlay = document.getElementById("appAuthOverlay");
+        if (authOverlay && authOverlay.classList.contains("show")) {
+            authOverlay.classList.remove("show");
+        }
+    } else {
+        loggedOutEl.style.display = "block";
+        loggedInEl.style.display = "none";
+    }
+
+    if (info.isSyncing) {
+        if (syncStatusEl) {
+            syncStatusEl.className = "account-sync-status syncing";
+            syncStatusEl.style.display = "block";
+        }
+        if (syncMsgEl) syncMsgEl.textContent = info.message || "Đang đồng bộ dữ liệu...";
+        if (syncDescEl) {
+            syncDescEl.style.display = "block";
+            syncDescEl.textContent = "Đang tải đầy đủ dữ liệu từ DB. Vui lòng không đóng ứng dụng.";
+        }
+        if (syncProgressEl) syncProgressEl.style.display = "block";
+        if (syncIconEl) syncIconEl.classList.add("spin");
+        if (syncBtnTextEl) syncBtnTextEl.textContent = "Đang đồng bộ...";
+        if (syncLogDetailsEl) {
+            syncLogDetailsEl.style.display = "none";
+            syncLogDetailsEl.open = false;
+        }
+        if (syncLogContentEl) syncLogContentEl.textContent = "";
+        document.getElementById("btnSyncData").disabled = true;
+        if (mergeBtnEl) mergeBtnEl.disabled = true;
+    } else {
+        if (syncIconEl) syncIconEl.classList.remove("spin");
+        if (syncBtnTextEl) syncBtnTextEl.textContent = "Đồng bộ dữ liệu";
+        document.getElementById("btnSyncData").disabled = false;
+        if (mergeBtnEl) mergeBtnEl.disabled = false;
+        if (syncProgressEl) syncProgressEl.style.display = "none";
+
+        if (info.syncMessage) {
+            if (syncStatusEl) {
+                syncStatusEl.className = info.syncSucceeded ? "account-sync-status success" : "account-sync-status failure";
+                syncStatusEl.style.display = "block";
+            }
+            if (syncMsgEl) syncMsgEl.textContent = info.syncSucceeded ? "Đồng bộ hoàn tất!" : "Đồng bộ thất bại";
+            if (syncDescEl) {
+                syncDescEl.style.display = "block";
+                syncDescEl.textContent = info.syncMessage;
+            }
+            if (syncLogDetailsEl && syncLogContentEl && info.syncDetails) {
+                syncLogContentEl.textContent = info.syncDetails;
+                syncLogDetailsEl.style.display = "block";
+            } else if (syncLogDetailsEl) {
+                syncLogDetailsEl.style.display = "none";
+            }
+        } else {
+            if (syncStatusEl) syncStatusEl.style.display = "none";
+            if (syncLogDetailsEl) syncLogDetailsEl.style.display = "none";
+        }
+    }
+
+    const homeAvatarEl = document.getElementById("homeUserAvatar");
+    if (homeAvatarEl) {
+        if (info.isLoggedIn && info.avatarUrl) {
+            homeAvatarEl.innerHTML = `<img src="${info.avatarUrl}" alt="Avatar" onerror="this.outerHTML='<img src=\'icon/circle-user-regular-full.svg\' alt=\'User\'/>'"/>`;
+        } else {
+            homeAvatarEl.innerHTML = '<img src="icon/circle-user-regular-full.svg" alt="User" />';
+        }
+    }
 };
 
 window.applyGeminiSettings = function (settings) {
@@ -189,6 +509,11 @@ let writingSelectedLanguage = "";
 let writingScript = null;
 let writingBusy = false;
 let writingLastIssues = [];
+let writingPracticeMode = "translate";
+let writingDictationAudio = null;
+let writingDictationAudioKey = "";
+let writingDictationLoading = false;
+let writingClozeItems = [];
 
 const writingDifficultyOptions = {
     basic: {
@@ -224,8 +549,13 @@ function setupWritingPractice() {
     const btnHint = document.getElementById("btnWritingHint");
     const btnGrade = document.getElementById("btnWritingGrade");
     const btnClear = document.getElementById("btnWritingClear");
+    const btnDictationPlay = document.getElementById("btnWritingDictationPlay");
+    const practiceTranslate = document.getElementById("writingPracticeTranslate");
+    const practiceDictation = document.getElementById("writingPracticeDictation");
+    const practiceCloze = document.getElementById("writingPracticeCloze");
     const modeCourse = document.getElementById("writingModeCourse");
     const modeTopic = document.getElementById("writingModeTopic");
+    const modeTense = document.getElementById("writingModeTense");
     const courseSearch = document.getElementById("writingCourseSearch");
     const courseSelect = document.getElementById("writingCourseSelect");
     const voiceSource = document.getElementById("writingVoiceSource");
@@ -246,8 +576,13 @@ function setupWritingPractice() {
     if (btnHint) btnHint.addEventListener("click", requestWritingHint);
     if (btnGrade) btnGrade.addEventListener("click", gradeWritingPractice);
     if (btnClear) btnClear.addEventListener("click", clearWritingAnswer);
+    if (btnDictationPlay) btnDictationPlay.addEventListener("click", playWritingDictation);
+    if (practiceTranslate) practiceTranslate.addEventListener("click", () => setWritingPracticeMode("translate"));
+    if (practiceDictation) practiceDictation.addEventListener("click", () => setWritingPracticeMode("dictation"));
+    if (practiceCloze) practiceCloze.addEventListener("click", () => setWritingPracticeMode("cloze"));
     if (modeCourse) modeCourse.addEventListener("click", () => setWritingMode("course"));
     if (modeTopic) modeTopic.addEventListener("click", () => setWritingMode("topic"));
+    if (modeTense) modeTense.addEventListener("click", () => setWritingMode("tense"));
     if (courseSearch) {
         courseSearch.addEventListener("input", e => {
             writingCourseFilter = e.target.value || "";
@@ -284,8 +619,75 @@ function setupWritingPractice() {
     });
 
     setWritingMode("course");
+    setWritingPracticeMode("translate");
     updateWritingVoiceMode();
     updateWritingSettingsToggle();
+    setupWorkspaceResizer();
+}
+
+function setupWorkspaceResizer() {
+    const resizer = document.getElementById("workspaceResizer");
+    const sourceField = document.querySelector(".writing-source-field");
+    const workspace = document.querySelector(".writing-workspace");
+
+    if (!resizer || !sourceField || !workspace) return;
+
+    let startY = 0;
+    let startHeight = 0;
+    let isDragging = false;
+
+    function onMouseMove(e) {
+        if (!isDragging) return;
+        
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const deltaY = clientY - startY;
+        let newHeight = startHeight + deltaY;
+
+        const minHeight = 100;
+        const maxHeight = Math.max(100, workspace.clientHeight - 200); 
+        newHeight = Math.max(minHeight, Math.min(newHeight, maxHeight));
+
+        sourceField.style.height = `${newHeight}px`;
+        localStorage.setItem("tocfl.writingSourceHeight", newHeight);
+    }
+
+    function onMouseUp() {
+        if (!isDragging) return;
+        isDragging = false;
+        resizer.classList.remove("dragging");
+        document.body.style.cursor = "";
+        
+        document.removeEventListener("mousemove", onMouseMove);
+        document.removeEventListener("mouseup", onMouseUp);
+        document.removeEventListener("touchmove", onMouseMove);
+        document.removeEventListener("touchend", onMouseUp);
+    }
+
+    function onMouseDown(e) {
+        e.preventDefault();
+        
+        startY = e.touches ? e.touches[0].clientY : e.clientY;
+        startHeight = sourceField.offsetHeight;
+        isDragging = true;
+        resizer.classList.add("dragging");
+        document.body.style.cursor = "ns-resize";
+
+        document.addEventListener("mousemove", onMouseMove);
+        document.addEventListener("mouseup", onMouseUp);
+        document.addEventListener("touchmove", onMouseMove, { passive: false });
+        document.addEventListener("touchend", onMouseUp);
+    }
+
+    resizer.addEventListener("mousedown", onMouseDown);
+    resizer.addEventListener("touchstart", onMouseDown, { passive: false });
+
+    const savedHeight = localStorage.getItem("tocfl.writingSourceHeight");
+    if (savedHeight) {
+        const heightVal = parseInt(savedHeight, 10);
+        if (!isNaN(heightVal) && heightVal >= 100) {
+            sourceField.style.height = `${heightVal}px`;
+        }
+    }
 }
 
 window.openWritingPractice = function () {
@@ -310,6 +712,12 @@ window.openWritingPractice = function () {
 
 window.closeWritingPractice = function () {
     if (writingBusy) return;
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+        writingDictationAudio = null;
+    }
+    writingDictationLoading = false;
+    updateDictationPlayButtonState();
     const screen = document.getElementById("writingScreen");
     document.body.classList.remove("writing-mode");
     if (screen) {
@@ -343,10 +751,22 @@ function updateWritingSettingsToggle() {
 }
 
 function setWritingMode(next) {
-    writingMode = next === "topic" ? "topic" : "course";
+    if (next === "topic") {
+        writingMode = "topic";
+    } else if (next === "tense") {
+        writingMode = "tense";
+    } else {
+        writingMode = "course";
+    }
     document.getElementById("writingModeCourse")?.classList.toggle("active", writingMode === "course");
     document.getElementById("writingModeTopic")?.classList.toggle("active", writingMode === "topic");
-    document.querySelector(".writing-modal")?.classList.toggle("topic-mode", writingMode === "topic");
+    document.getElementById("writingModeTense")?.classList.toggle("active", writingMode === "tense");
+    
+    const modal = document.querySelector(".writing-modal");
+    if (modal) {
+        modal.classList.toggle("topic-mode", writingMode === "topic");
+        modal.classList.toggle("tense-mode", writingMode === "tense");
+    }
 }
 
 function updateWritingVoiceMode() {
@@ -519,7 +939,24 @@ function generateWritingPractice() {
         return;
     }
 
+    if (writingMode === "tense" && !courseId) {
+        showToast("Chọn học phần trước khi tạo đoạn viết.");
+        return;
+    }
+
+    const tense = writingMode === "tense"
+        ? (document.getElementById("writingTenseSelect")?.value || "")
+        : "";
+
     writingScript = null;
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+        writingDictationAudio = null;
+    }
+    writingDictationLoading = false;
+    updateWritingDictationSubText();
+    updateDictationPlayButtonState();
+    resetWritingCloze();
     clearWritingResult();
     const vi = document.getElementById("writingVietnameseText");
     const user = document.getElementById("writingUserText");
@@ -531,6 +968,7 @@ function generateWritingPractice() {
         mode: writingMode,
         courseId,
         topic,
+        tense,
         sentenceCount,
         difficulty: difficulty.value,
         difficultyLabel: difficulty.label,
@@ -610,6 +1048,14 @@ function applyWritingImport() {
     }
 
     writingScript = item;
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+        writingDictationAudio = null;
+    }
+    writingDictationLoading = false;
+    updateWritingDictationSubText();
+    updateDictationPlayButtonState();
+    renderWritingCloze();
     const vi = document.getElementById("writingVietnameseText");
     const user = document.getElementById("writingUserText");
     if (vi) vi.value = item.vietnameseText;
@@ -719,37 +1165,48 @@ function buildWritingImportPromptWithVocabulary() {
     const target = getWritingTargetInfo();
     const course = getWritingSelectedCourse();
     const difficulty = getWritingDifficultyInfo();
-    const topic = document.getElementById("writingTopicInput")?.value || course?.title || selectedSet?.title || "giao tiếp đời thường";
+    const topic = document.getElementById("writingTopicInput")?.value || "dựa vào từ vựng hãy tạo đoạn như Part 1 trong bài kiểm tra TOEIC";
     const vocabulary = getWritingSelectedVocabulary();
-    const sampledVocabulary = sampleWritingVocabulary(vocabulary, 90);
+    const sampledVocabulary = sampleWritingVocabulary(vocabulary, vocabulary.length);
     const vocabularyJson = JSON.stringify(sampledVocabulary, null, 2);
-    const minUse = Math.min(sampledVocabulary.length, Math.max(3, Math.ceil(difficulty.sentenceCount * 0.8)));
-    const maxUse = Math.min(sampledVocabulary.length, Math.max(minUse, difficulty.sentenceCount + 3));
+    const totalVocabulary = sampledVocabulary.length;
+    const paragraphCount = Math.max(1, Math.ceil(totalVocabulary / 5));
 
     return [
-        "Hãy tạo một JSON thuần để import vào app luyện viết.",
-        "Không dùng markdown, không bọc ```json.",
+        "Hãy tạo JSON để import vào app luyện viết.",
         "",
         `Ngôn ngữ đích: ${target.languageName || "English"} (${target.languageCode || "en-US"})`,
         `Chủ đề/ngữ cảnh: ${topic}`,
         `Mức độ: ${difficulty.label}`,
-        `Số câu tiếng Việt: khoảng ${difficulty.sentenceCount} câu.`,
-        `Yêu cầu mức độ: ${difficulty.instruction}.`,
+        `Số câu tiếng Việt mỗi đoạn: khoảng ${difficulty.sentenceCount} câu.`,
+        `Yêu cầu: ${difficulty.instruction}.`,
         "",
-        `Học phần hiện tại: ${course?.title || "không có"}`,
-        `Danh sách từ vựng học phần hiện tại JSON (đã trộn ngẫu nhiên, mẫu ${sampledVocabulary.length}/${vocabulary.length} từ):`,
+        `Học phần hiện tại: ${course?.title || selectedSet?.title || "không có"}`,
+        "",
+        `Danh sách từ vựng học phần hiện tại JSON (đã trộn ngẫu nhiên, tổng ${totalVocabulary} từ/cụm):`,
         vocabularyJson || "[]",
         "",
-        "Yêu cầu nội dung:",
-        "- Tạo một đoạn tiếng Việt ngắn, thực tế, tự nhiên, không văn phong AI.",
-        "- Tạo targetText là bản viết đúng bằng ngôn ngữ đích, cùng ý với đoạn tiếng Việt.",
-        `- Nếu có danh sách từ vựng, chọn linh hoạt khoảng ${minUse}-${maxUse} từ/cụm từ khác nhau từ nhiều vị trí trong danh sách đã trộn, không chỉ dùng nhóm từ đầu danh sách.`,
-        "- Mỗi lần tạo nên ưu tiên tổ hợp từ vựng mới; tránh lặp lại các từ quen thuộc nếu danh sách còn nhiều lựa chọn khác.",
-        "- Dùng từ vựng một cách tự nhiên trong targetText; vietnameseText phải giữ cùng ý để người học dịch/viết lại.",
+        "Yêu cầu tạo đoạn:",
+        "- Tự đếm tổng số từ vựng trong JSON.",
+        "- Tự tính số đoạn phù hợp để phủ hết từ vựng.",
+        "- Mỗi đoạn dùng linh hoạt khoảng 4-6 từ/cụm từ khác nhau.",
+        `- Công thức gợi ý: số đoạn = làm tròn lên của tổng số từ vựng / 5. Với danh sách này, số đoạn gợi ý là ${paragraphCount}.`,
+        "- Nếu còn dư từ, phân bổ vào các đoạn cuối.",
+        "- Ưu tiên dùng gần hết từ vựng, nhưng không ép nếu câu bị mất tự nhiên.",
+        "- Mỗi đoạn phải có tổ hợp từ vựng khác nhau, tránh lặp lại nếu chưa cần.",
+        "- Nội dung giống TOEIC Part 1: mô tả người, đồ vật, văn phòng, thiết bị, cảnh làm việc.",
+        "- Đoạn tiếng Việt phải tự nhiên, ngắn, thực tế, không văn phong AI.",
+        "- targetText là bản viết đúng bằng ngôn ngữ đích, cùng ý với vietnameseText.",
+        "- Dùng từ vựng tự nhiên trong targetText; vietnameseText phải giữ cùng ý để người học dịch/viết lại.",
         "- Độ khó phải bám đúng mức độ đã chọn.",
-        "- Không dùng từ quá cao siêu, không viết quá dài.",
+        "- Không dùng từ quá khó, không viết dài.",
         "",
-        "Chỉ trả về đúng schema JSON này:",
+        "Cách trả lời:",
+        "- Mỗi đoạn đặt trong một text box/code block JSON riêng để dễ sao chép.",
+        "- Ghi rõ: Đoạn 1, Đoạn 2, Đoạn 3...",
+        "- Không gộp nhiều đoạn vào một JSON lớn.",
+        "- Mỗi text box chỉ chứa đúng 1 object JSON theo schema sau:",
+        "",
         "{",
         '  "title": "tiêu đề ngắn",',
         '  "topic": "chủ đề",',
@@ -801,6 +1258,11 @@ function requestWritingHint() {
         return;
     }
 
+    if (writingPracticeMode === "cloze") {
+        renderWritingClozeVocabularyHint();
+        return;
+    }
+
     sendToBackend("hintWritingPractice", {
         courseId: document.getElementById("writingCourseSelect")?.value || selectedSet?.id || "",
         topic: writingScript.topic || "",
@@ -820,9 +1282,9 @@ function gradeWritingPractice() {
         return;
     }
 
-    const userText = document.getElementById("writingUserText")?.value || "";
+    const userText = getWritingSubmissionText();
     if (!userText.trim()) {
-        showToast("Nhập bài viết của bạn trước khi gửi chấm.");
+        showToast(writingPracticeMode === "cloze" ? "Điền các ô bị khuyết trước khi gửi chấm." : "Nhập bài viết của bạn trước khi gửi chấm.");
         return;
     }
 
@@ -840,6 +1302,7 @@ function gradeWritingPractice() {
 function clearWritingAnswer() {
     const user = document.getElementById("writingUserText");
     if (user) user.value = "";
+    clearWritingClozeAnswers();
     clearWritingResult();
     clearWritingUserHighlight();
 }
@@ -883,7 +1346,376 @@ function updateWritingAnswerLabel() {
     const label = document.getElementById("writingAnswerLabel");
     const name = info.languageName || "ngôn ngữ đã chọn";
     const code = info.languageCode && info.languageCode !== name ? ` - ${info.languageCode}` : "";
-    if (label) label.textContent = `Bài viết của bạn (${name}${code})`;
+    if (label) label.textContent = writingPracticeMode === "cloze" ? `Đáp án ghép lại (${name}${code})` : `Bài viết của bạn (${name}${code})`;
+}
+
+function setWritingPracticeMode(mode) {
+    const wasCloze = writingPracticeMode === "cloze";
+    writingPracticeMode = mode === "dictation" || mode === "cloze" ? mode : "translate";
+    const modal = document.querySelector(".writing-modal");
+    if (modal) {
+        modal.classList.toggle("dictation-mode", writingPracticeMode === "dictation");
+        modal.classList.toggle("cloze-mode", writingPracticeMode === "cloze");
+    }
+    const tabTranslate = document.getElementById("writingPracticeTranslate");
+    const tabDictation = document.getElementById("writingPracticeDictation");
+    const tabCloze = document.getElementById("writingPracticeCloze");
+    if (tabTranslate) tabTranslate.classList.toggle("active", writingPracticeMode === "translate");
+    if (tabDictation) tabDictation.classList.toggle("active", writingPracticeMode === "dictation");
+    if (tabCloze) tabCloze.classList.toggle("active", writingPracticeMode === "cloze");
+
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+        writingDictationAudio = null;
+    }
+    writingDictationLoading = false;
+    updateWritingDictationSubText();
+    updateDictationPlayButtonState();
+    if (wasCloze && writingPracticeMode !== "cloze") {
+        const user = document.getElementById("writingUserText");
+        if (user) user.value = "";
+        clearWritingResult();
+        clearWritingUserHighlight();
+    }
+    if (writingPracticeMode === "cloze") renderWritingCloze();
+    updateWritingAnswerLabel();
+}
+
+function getWritingVoice() {
+    const useCustom = document.getElementById("writingVoiceSource")?.value === "custom";
+    if (useCustom) {
+        return document.getElementById("writingLeftVoice")?.value || "";
+    }
+    return "";
+}
+
+function playWritingDictation() {
+    if (writingBusy || writingDictationLoading) return;
+    if (!writingScript || !writingScript.targetText) {
+        showToast("Hãy tạo đoạn viết trước khi nghe chính tả.");
+        return;
+    }
+
+    const text = writingScript.targetText;
+    const voice = getWritingVoice();
+    const languageCode = writingScript.targetLanguageCode || getWritingTargetInfo().languageCode;
+    const audioKey = `${text}_${voice}`;
+
+    if (writingDictationAudio) {
+        if (writingDictationAudioKey === audioKey) {
+            if (writingDictationAudio.paused) {
+                writingDictationAudio.play().catch(() => {
+                    showToast("Không phát được audio.");
+                });
+                updateDictationPlayButtonState();
+            } else {
+                writingDictationAudio.pause();
+                updateDictationPlayButtonState();
+            }
+            return;
+        } else {
+            try { writingDictationAudio.pause(); } catch (_) {}
+            writingDictationAudio = null;
+        }
+    }
+
+    if (!window.writingAudioCache) {
+        window.writingAudioCache = new Map();
+    }
+
+    const cachedUrl = window.writingAudioCache.get(audioKey);
+    if (cachedUrl) {
+        playWritingAudioUrl(audioKey, cachedUrl);
+        return;
+    }
+
+    writingDictationLoading = true;
+    updateDictationPlayButtonState();
+    
+    sendToBackend("synthesizeWritingDictation", {
+        text,
+        voice,
+        languageCode,
+        audioKey
+    });
+}
+
+function updateDictationPlayButtonState() {
+    const btn = document.getElementById("btnWritingDictationPlay");
+    if (!btn) return;
+
+    const icon = btn.querySelector("i");
+    const label = btn.querySelector("span");
+
+    if (writingDictationLoading) {
+        btn.disabled = true;
+        if (icon) icon.className = "fa-solid fa-spinner fa-spin";
+        if (label) label.textContent = "Đang tải...";
+    } else {
+        btn.disabled = false;
+        if (writingDictationAudio && !writingDictationAudio.paused) {
+            if (icon) icon.className = "fa-solid fa-pause";
+            if (label) label.textContent = "Tạm dừng";
+        } else {
+            if (icon) icon.className = "fa-solid fa-volume-high";
+            if (label) label.textContent = "Nghe";
+        }
+    }
+}
+
+function updateWritingDictationSubText() {
+    const sub = document.getElementById("writingDictationSub");
+    if (!sub) return;
+    if (writingScript && writingScript.targetText) {
+        const lang = writingScript.targetLanguageName || "đích";
+        const wordCount = writingScript.targetText.split(/\s+/).filter(Boolean).length;
+        sub.textContent = `Đoạn văn ${lang} (${wordCount} từ). Bấm nghe để bắt đầu.`;
+    } else {
+        sub.textContent = "Tạo đoạn viết trước, sau đó bấm nghe.";
+    }
+}
+
+function resetWritingCloze() {
+    writingClozeItems = [];
+    const text = document.getElementById("writingClozeText");
+    if (text) text.innerHTML = "";
+}
+
+function renderWritingCloze() {
+    const text = document.getElementById("writingClozeText");
+    if (!text) return;
+
+    const source = String(writingScript?.targetText || "").trim();
+    if (!source) {
+        resetWritingCloze();
+        return;
+    }
+
+    writingClozeItems = buildWritingClozeItems(source);
+
+    text.innerHTML = buildWritingClozeHtml(source, writingClozeItems);
+    text.querySelectorAll(".writing-cloze-input").forEach(input => {
+        input.addEventListener("keydown", handleWritingClozeKeydown);
+    });
+}
+
+function renderWritingClozeVocabularyHint() {
+    const panel = document.getElementById("writingHint");
+    if (!panel) return;
+
+    const vocabulary = (Array.isArray(writingScript?.usedVocabulary) ? writingScript.usedVocabulary : [])
+        .map(writingVocabularyHintLabel)
+        .filter(Boolean);
+
+    if (!vocabulary.length) {
+        panel.innerHTML = `<div class="writing-result-title">Gợi ý</div><div class="writing-note ok">JSON này chưa có usedVocabulary.</div>`;
+    } else {
+        panel.innerHTML = `
+            <div class="writing-hint-section">
+                <div class="writing-result-title">usedVocabulary trong JSON</div>
+                <ul>${vocabulary.map(item => `<li>${escapeWritingHtml(item)}</li>`).join("")}</ul>
+            </div>
+        `;
+    }
+
+    panel.classList.add("show");
+}
+
+function writingVocabularyHintLabel(item) {
+    if (typeof item === "string") return item.trim();
+    if (!item || typeof item !== "object") return "";
+    const term = firstWritingString(item.term, item.Term, item.word, item.text, item.value);
+    const meaning = firstWritingString(item.meaning, item.definition, item.Definition, item.vi, item.vietnamese);
+    return meaning ? `${term} - ${meaning}` : term;
+}
+
+function buildWritingClozeItems(text) {
+    const tokens = tokenizeWritingCloze(text);
+    const wordTokens = tokens.filter(t => t.type === "word");
+    if (!wordTokens.length) return [];
+
+    const usedVocabulary = new Set(
+        (Array.isArray(writingScript?.usedVocabulary) ? writingScript.usedVocabulary : [])
+            .map(v => String(v || "").toLocaleLowerCase().trim())
+            .filter(Boolean)
+    );
+    const stopWords = new Set([
+        "a", "an", "the", "and", "or", "but", "so", "to", "of", "in", "on", "at", "for", "from", "with", "by",
+        "is", "are", "am", "was", "were", "be", "been", "being", "do", "does", "did", "have", "has", "had",
+        "i", "you", "he", "she", "it", "we", "they", "my", "your", "his", "her", "our", "their", "this", "that",
+        "these", "those", "there", "here", "as", "if", "then", "than", "because", "before", "after", "again"
+    ]);
+
+    const candidates = wordTokens
+        .map(token => {
+            const normalized = normalizeWritingClozeWord(token.text);
+            let score = normalized.length;
+            if (usedVocabulary.has(normalized)) score += 12;
+            if (/[A-Z]/.test(token.text.slice(1))) score += 4;
+            if (normalized.endsWith("ing") || normalized.endsWith("ed") || normalized.endsWith("tion")) score += 2;
+            return { tokenIndex: token.index, wordIndex: token.wordIndex, text: token.text, normalized, score };
+        })
+        .filter(item => item.normalized.length >= 4 && !stopWords.has(item.normalized));
+
+    const fallback = wordTokens
+        .map(token => ({
+            tokenIndex: token.index,
+            wordIndex: token.wordIndex,
+            text: token.text,
+            normalized: normalizeWritingClozeWord(token.text),
+            score: token.text.length
+        }))
+        .filter(item => item.normalized.length >= 3 && !stopWords.has(item.normalized));
+
+    const pool = candidates.length ? candidates : fallback;
+    const targetCount = Math.min(Math.max(3, Math.ceil(wordTokens.length * 0.22)), 10, pool.length);
+    const picked = [];
+
+    pool.sort((a, b) => b.score - a.score || a.wordIndex - b.wordIndex);
+    for (const item of pool) {
+        if (picked.length >= targetCount) break;
+        if (picked.some(existing => Math.abs(existing.wordIndex - item.wordIndex) <= 1)) continue;
+        picked.push(item);
+    }
+
+    if (picked.length < Math.min(2, pool.length)) {
+        for (const item of pool) {
+            if (picked.length >= Math.min(2, pool.length)) break;
+            if (!picked.some(existing => existing.tokenIndex === item.tokenIndex)) picked.push(item);
+        }
+    }
+
+    return picked.sort((a, b) => a.tokenIndex - b.tokenIndex);
+}
+
+function tokenizeWritingCloze(text) {
+    const tokens = [];
+    const wordPattern = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+    let cursor = 0;
+    let wordIndex = 0;
+    let match;
+
+    while ((match = wordPattern.exec(text)) !== null) {
+        if (match.index > cursor) {
+            tokens.push({ type: "text", text: text.slice(cursor, match.index), index: tokens.length });
+        }
+        tokens.push({ type: "word", text: match[0], index: tokens.length, wordIndex });
+        wordIndex += 1;
+        cursor = match.index + match[0].length;
+    }
+
+    if (cursor < text.length) tokens.push({ type: "text", text: text.slice(cursor), index: tokens.length });
+    return tokens;
+}
+
+function normalizeWritingClozeWord(word) {
+    return String(word || "")
+        .toLocaleLowerCase()
+        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
+function buildWritingClozeHtml(text, items) {
+    const tokens = tokenizeWritingCloze(text);
+    const blankMap = new Map(items.map((item, index) => [item.tokenIndex, { ...item, clozeIndex: index }]));
+
+    return tokens.map(token => {
+        if (token.type !== "word") return escapeWritingHtml(token.text);
+
+        const item = blankMap.get(token.index);
+        if (!item) return escapeWritingHtml(token.text);
+
+        const width = Math.max(54, Math.min(180, token.text.length * 13));
+        return `<input class="writing-cloze-input" data-cloze-index="${item.clozeIndex}" aria-label="Từ khuyết ${item.clozeIndex + 1}" style="width:${width}px">`;
+    }).join("");
+}
+
+function clearWritingClozeAnswers() {
+    document.querySelectorAll(".writing-cloze-input").forEach(input => {
+        input.value = "";
+    });
+}
+
+function handleWritingClozeKeydown(e) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+
+    const inputs = Array.from(document.querySelectorAll(".writing-cloze-input"));
+    const current = inputs.indexOf(e.currentTarget);
+    const next = inputs[current + (e.shiftKey ? -1 : 1)];
+    if (next) {
+        next.focus();
+        next.select();
+    }
+}
+
+function getWritingSubmissionText() {
+    if (writingPracticeMode !== "cloze") return document.getElementById("writingUserText")?.value || "";
+    return buildWritingClozeSubmission(true);
+}
+
+function buildWritingClozeSubmission(requireFilled) {
+    const source = String(writingScript?.targetText || "");
+    if (!source) return "";
+    if (!writingClozeItems.length) return source;
+
+    const inputs = Array.from(document.querySelectorAll(".writing-cloze-input"));
+    const values = new Map();
+    for (const input of inputs) {
+        const index = Number(input.getAttribute("data-cloze-index"));
+        const value = String(input.value || "").trim();
+        if (requireFilled && !value) return "";
+        values.set(index, value);
+    }
+
+    const tokens = tokenizeWritingCloze(source);
+    const blankMap = new Map(writingClozeItems.map((item, index) => [item.tokenIndex, index]));
+    const result = tokens.map(token => {
+        if (token.type !== "word") return token.text;
+        const index = blankMap.get(token.index);
+        return index === undefined ? token.text : (values.get(index) || "");
+    }).join("");
+
+    const user = document.getElementById("writingUserText");
+    if (user) user.value = result;
+    return result;
+}
+
+function playWritingAudioUrl(audioKey, url) {
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+    }
+
+    writingDictationAudio = new Audio(url);
+    writingDictationAudioKey = audioKey;
+    
+    writingDictationAudio.onended = () => {
+        writingDictationAudio = null;
+        updateDictationPlayButtonState();
+    };
+
+    writingDictationAudio.onerror = () => {
+        writingDictationAudio = null;
+        writingDictationLoading = false;
+        showToast("Lỗi phát audio.");
+        updateDictationPlayButtonState();
+    };
+
+    writingDictationAudio.play()
+        .then(() => {
+            updateDictationPlayButtonState();
+        })
+        .catch(() => {
+            writingDictationAudio = null;
+            showToast("Không thể phát audio.");
+            updateDictationPlayButtonState();
+        });
+}
+
+function audioUrlFromBase64(base64) {
+    const binary = atob(base64 || "");
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
 }
 
 function renderWritingGrade(result) {
@@ -1077,6 +1909,14 @@ window.handleWritingHostMessage = function (message) {
 
     if (msg.action === "writingPractice") {
         writingScript = data;
+        if (writingDictationAudio) {
+            try { writingDictationAudio.pause(); } catch (_) {}
+            writingDictationAudio = null;
+        }
+        writingDictationLoading = false;
+        updateWritingDictationSubText();
+        updateDictationPlayButtonState();
+        renderWritingCloze();
         const vi = document.getElementById("writingVietnameseText");
         const user = document.getElementById("writingUserText");
         if (vi) vi.value = data.vietnameseText || "";
@@ -1088,6 +1928,31 @@ window.handleWritingHostMessage = function (message) {
         clearWritingUserHighlight();
         updateWritingAnswerLabel();
         showToast("Đã tạo đoạn viết.");
+        return;
+    }
+
+    if (msg.action === "writingDictationAudio") {
+        writingDictationLoading = false;
+        const audioKey = data.audioKey || "";
+        const base64 = data.base64 || "";
+
+        if (base64) {
+            const url = audioUrlFromBase64(base64);
+            if (!window.writingAudioCache) {
+                window.writingAudioCache = new Map();
+            }
+            window.writingAudioCache.set(audioKey, url);
+            
+            const currentKey = `${writingScript?.targetText || ""}_${getWritingVoice()}`;
+            if (audioKey === currentKey) {
+                playWritingAudioUrl(audioKey, url);
+            } else {
+                updateDictationPlayButtonState();
+            }
+        } else {
+            showToast("Tạo audio chính tả thất bại.");
+            updateDictationPlayButtonState();
+        }
         return;
     }
 

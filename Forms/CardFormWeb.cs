@@ -110,6 +110,7 @@ namespace TocflQuiz.Forms
                     _fullscreenKeyFilter = null;
                 }
 
+                try { UnregisterAuthEvents(); } catch { }
                 try { _toastScheduler?.Dispose(); } catch { }
                 _toastScheduler = null;
             };

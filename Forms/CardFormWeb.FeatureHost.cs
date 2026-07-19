@@ -197,75 +197,9 @@ namespace TocflQuiz.Forms
             {
                 await Task.Delay(450);
                 if (IsDisposed) return;
-
-                if (_flashcardsView == null)
-                    _flashcardsView = new FlashcardsFeatureControlWeb();
-
-                if (_quizView == null)
-                {
-                    _quizView = new QuizFeatureControlWeb();
-                    _quizView.ExitToCourseListRequested += () => BackToWebHome();
-                    _quizView.EssayModeRequested += (set, cfg) => ShowEssayQuizWinForms(set, cfg);
-                }
-
-                if (_essayView == null)
-                {
-                    _essayView = new QuizEssayControlWeb();
-                    _essayView.ExitRequested += () => BackToWebHome();
-                }
-
-                if (_dialogueView == null)
-                {
-                    _dialogueView = new DialogueFeatureControlWeb();
-                    _dialogueView.ExitRequested += () => BackToWebHome();
-                }
-
-                if (_createCourseView == null)
-                {
-                    _createCourseView = new CreateCourseFeatureControl();
-                    _createCourseView.ImportCompleted += newest =>
-                    {
-                        ReloadAndSendCourses();
-                        BackToWebHome();
-
-                        if (newest != null)
-                        {
-                            _selectedSet = newest;
-                            _toastScheduler?.NotifySelectedSetChanged();
-
-                            var info = new
-                            {
-                                id = newest.Id ?? "",
-                                title = newest.Title ?? "",
-                                count = newest.VocabCount > 0 ? newest.VocabCount : (newest.Items?.Count ?? 0)
-                            };
-
-                            ExecuteScript($"if(window.autoSelectCourse) window.autoSelectCourse({JsonSerializer.Serialize(info)});");
-                        }
-                    };
-                }
-
-                var views = new UserControl[]
-                {
-                    _flashcardsView,
-                    _quizView,
-                    _essayView,
-                    _dialogueView,
-                    _createCourseView
-                };
-
-                foreach (var view in views)
-                {
-                    if (IsDisposed) return;
-                    if (view.Parent != null) continue;
-
-                    view.Dock = DockStyle.Fill;
-                    _winContent.Controls.Add(view);
-                    view.SendToBack(); // push to back instead of hiding
-                    view.CreateControl();
-                    await Task.Delay(50); // Small delay to avoid blocking UI thread too much
-                }
-
+                // Do not pre-create hidden feature views. Each contains a WebView2 instance,
+                // and concurrent initialization against the same user-data folder can abort one.
+                // Views are initialized safely when the user opens that feature.
                 AppReady?.Invoke();
             }
             catch

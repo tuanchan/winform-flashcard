@@ -39,6 +39,11 @@ namespace TocflQuiz
 
                 splash.UpdateStatus("Đang tải dữ liệu khóa học...");
 
+                // Configure local storage before scanning.  Network sync must not
+                // block the splash screen: it can upload a full SRS snapshot.
+                CardSetStorage.ConfigureDatasetRoot(cfg.DatasetRoot);
+                var syncService = SupabaseSyncService.Instance;
+
                 // 2. Scan content in background
                 var groups = await System.Threading.Tasks.Task.Run(() =>
                 {
@@ -59,7 +64,7 @@ namespace TocflQuiz
                 var mainForm = new CardFormWeb(cfg, groups, progressMap, store, sr);
                 mainForm.Opacity = 0;
                 mainForm.ShowInTaskbar = false;
-                
+
                 // Hook up the close event to exit the app
                 mainForm.FormClosed += (_, __) => context.ExitThread();
 
@@ -84,6 +89,12 @@ namespace TocflQuiz
 
                 // Show mainForm invisibly to trigger its Load event and WebView2 initialization
                 mainForm.Show();
+
+                // Realtime listens for actual remote changes. Do not start a full
+                // pull here: it can race with a review session that begins as soon
+                // as the main form opens and overwrite its local SRS snapshot.
+                if (syncService.IsLoggedIn)
+                    _ = syncService.StartRealtimeAsync();
             };
 
             Application.Run(context);

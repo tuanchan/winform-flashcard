@@ -2,6 +2,7 @@
 
 using Microsoft.Web.WebView2.Core;
 using System;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -70,6 +71,10 @@ namespace TocflQuiz.Controls.Features
                         HandlePrevAction();
                         break;
 
+                    case "return":
+                        Prev();
+                        break;
+
                     case "next":
                         HandleNextAction();
                         break;
@@ -92,15 +97,39 @@ namespace TocflQuiz.Controls.Features
                         break;
 
                     case "edit":
-                        OpenEditModalForCurrentCard();
+                        var editIndex = root.TryGetProperty("index", out var editIndexElement)
+                            ? editIndexElement.GetInt32()
+                            : (int?)null;
+                        OpenEditModalForCurrentCard(editIndex);
                         break;
 
                     case "saveEdit":
                         SaveEditFromWeb(root);
                         break;
 
+                    case "generateEditMeanings":
+                        var meaningTerm = root.TryGetProperty("term", out var meaningTermElement)
+                            ? meaningTermElement.GetString() ?? ""
+                            : "";
+                        _ = GenerateEditMeaningsAsync(meaningTerm);
+                        break;
+
+                    case "generateEditPronunciation":
+                        var pronunciationTerm = root.TryGetProperty("term", out var pronunciationTermElement)
+                            ? pronunciationTermElement.GetString() ?? ""
+                            : "";
+                        _ = GenerateEditPronunciationAsync(pronunciationTerm);
+                        break;
+
                     case "sound":
                         _ = PlaySoundAsync();
+                        break;
+
+                    case "playVocabAudio":
+                        var audioIndex = root.TryGetProperty("index", out var audioIndexElement)
+                            ? audioIndexElement.GetInt32()
+                            : -1;
+                        _ = PlayItemAudioAsync(audioIndex);
                         break;
 
                     case "geminiExamples":
@@ -115,12 +144,23 @@ namespace TocflQuiz.Controls.Features
                         _ = ShowGeminiImageOnlyAsync();
                         break;
 
+                    case "askGeminiQuestion":
+                        var question = root.TryGetProperty("question", out var questionElement)
+                            ? questionElement.GetString() ?? ""
+                            : "";
+                        _ = AskGeminiQuestionAsync(question);
+                        break;
+
                     case "flip":
                         _ = HandleAutoPronounceFlipAsync();
                         break;
 
                     case "reviewLearning":
                         ReviewLearning();
+                        break;
+
+                    case "reviewDueToday":
+                        ReviewDueToday();
                         break;
 
                     case "resetProgress":
@@ -160,10 +200,12 @@ namespace TocflQuiz.Controls.Features
                 progressTracking = _progressTracking,
                 shuffleEnabled = _shuffleEnabled,
                 dark = _isDarkMode,
+                canReturn = _index > 0,
                 canPrev = _progressTracking ? _order.Count > 0 : _index > 0,
                 canNext = _progressTracking ? _order.Count > 0 : _index < _order.Count - 1,
                 showCompletion = _completionShown,
                 completion = GetCompletionData(),
+                vocabRows = BuildVocabRows(),
                 srs = _order.Count > 0 && _set?.Items != null
                     ? SpacedRepetitionService.BuildStatus(_set.Items[_order[_index]])
                     : SpacedRepetitionService.BuildStatus(null),
@@ -206,6 +248,29 @@ namespace TocflQuiz.Controls.Features
         private void ExecuteScript(string js)
         {
             _ = ExecAsync(js);
+        }
+
+        private object[] BuildVocabRows()
+        {
+            if (_set?.Items == null || _order.Count == 0)
+                return Array.Empty<object>();
+
+            return _order
+                .Where(i => i >= 0 && i < _set.Items.Count)
+                .Select(i =>
+                {
+                    var item = _set.Items[i];
+                    return new
+                    {
+                        sourceIndex = i,
+                        term = item.Term ?? "",
+                        definition = item.Definition ?? "",
+                        pinyin = item.Pinyin ?? "",
+                        starred = item.IsStarred
+                    };
+                })
+                .Cast<object>()
+                .ToArray();
         }
     }
 }

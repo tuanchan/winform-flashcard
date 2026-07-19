@@ -37,6 +37,16 @@ namespace TocflQuiz.Services
         public List<GeminiExamplesPayload> Items { get; set; } = new();
     }
 
+    public sealed class GeminiMeaningSuggestionsPayload
+    {
+        public List<string> Meanings { get; set; } = new();
+    }
+
+    public sealed class GeminiPronunciationPayload
+    {
+        public string Pronunciation { get; set; } = "";
+    }
+
     public sealed class GeminiSentenceQuizPayload
     {
         public List<GeminiSentenceQuestion> Questions { get; set; } = new();
@@ -261,6 +271,75 @@ namespace TocflQuiz.Services
             return result;
         }
 
+        public static async Task<string> AnswerFlashcardQuestionAsync(
+            CardSet set,
+            CardItem item,
+            string question,
+            CancellationToken cancellationToken = default)
+        {
+            var cleanQuestion = (question ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(cleanQuestion))
+                throw new InvalidOperationException("Chưa có câu hỏi.");
+
+            var prompt = BuildFlashcardQuestionPrompt(set, item, cleanQuestion);
+            var answer = await GenerateTextAsync(prompt, 0.35, cancellationToken);
+            answer = (answer ?? "").Trim();
+
+            if (string.IsNullOrWhiteSpace(answer))
+                throw new InvalidOperationException("Gemini không trả lời được câu hỏi này.");
+
+            return answer;
+        }
+
+        public static async Task<List<string>> GenerateMeaningSuggestionsAsync(
+            string term,
+            CancellationToken cancellationToken = default)
+        {
+            var cleanTerm = (term ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(cleanTerm))
+                throw new InvalidOperationException("Hãy nhập từ vựng trước khi tạo nghĩa.");
+
+            // Only the English term is sent. The current definition must not bias
+            // or be repeated by the model.
+            var prompt = $@"
+Bạn là từ điển Anh-Việt chính xác. Chỉ dựa vào từ/cụm từ tiếng Anh sau: {JsonSerializer.Serialize(cleanTerm)}
+Không được suy đoán từ bất kỳ nghĩa cũ nào vì nghĩa cũ không được cung cấp.
+Hãy trả JSON dạng {{""meanings"": [""nghĩa 1"", ""nghĩa 2""]}}.
+Yêu cầu:
+- Liệt kê các nghĩa tiếng Việt thông dụng và đúng ngữ cảnh từ điển, tối đa 8 nghĩa.
+- Mỗi phần tử là một nghĩa ngắn gọn, không đánh số, không lặp lại.
+- Không đưa phiên âm, ví dụ, giải thích hay từ tiếng Anh vào danh sách.";
+
+            var result = await GenerateJsonAsync<GeminiMeaningSuggestionsPayload>(prompt, 0.2, cancellationToken);
+            result.Meanings ??= new List<string>();
+            return result.Meanings
+                .Select(x => (x ?? "").Trim().Trim(',', ';'))
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
+        }
+
+        public static async Task<string> GeneratePronunciationAsync(
+            string term,
+            CancellationToken cancellationToken = default)
+        {
+            var cleanTerm = (term ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(cleanTerm))
+                throw new InvalidOperationException("Hãy nhập từ vựng trước khi tạo phiên âm.");
+
+            var prompt = $@"
+Bạn là từ điển phát âm tiếng Anh. Chỉ dựa vào từ/cụm từ tiếng Anh sau: {JsonSerializer.Serialize(cleanTerm)}
+Trả JSON dạng {{""pronunciation"": ""...""}}.
+Giá trị pronunciation chỉ chứa phiên âm IPA Anh-Mỹ chuẩn, đặt trong dấu / /; không thêm nghĩa, từ loại, ví dụ hoặc giải thích.";
+
+            var result = await GenerateJsonAsync<GeminiPronunciationPayload>(prompt, 0.1, cancellationToken);
+            var pronunciation = (result.Pronunciation ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(pronunciation))
+                throw new InvalidOperationException("Gemini không trả về phiên âm.");
+            return pronunciation;
+        }
+
         public static async Task GenerateBulkExamplesAsync(CardSet set, CancellationToken cancellationToken = default)
         {
             if (set.Items == null || set.Items.Count == 0) return;
@@ -372,6 +451,7 @@ namespace TocflQuiz.Services
             string? targetLanguageName = null,
             string? targetLanguageCode = null,
             bool includeVietnameseAids = false,
+            string? tense = null,
             CancellationToken cancellationToken = default)
         {
             var prompt = BuildDialoguePrompt(
@@ -381,7 +461,8 @@ namespace TocflQuiz.Services
                 messageCount,
                 targetLanguageName,
                 targetLanguageCode,
-                includeVietnameseAids);
+                includeVietnameseAids,
+                tense);
             var result = await GenerateJsonAsync<GeminiDialoguePayload>(prompt, 0.75, cancellationToken);
 
             result.Title = string.IsNullOrWhiteSpace(result.Title)
@@ -435,6 +516,7 @@ namespace TocflQuiz.Services
             string? difficulty,
             string? targetLanguageName,
             string? targetLanguageCode,
+            string? tense = null,
             CancellationToken cancellationToken = default)
         {
             var difficultyKey = NormalizeWritingDifficultyKey(difficulty);
@@ -459,7 +541,8 @@ namespace TocflQuiz.Services
                 difficultyInstruction,
                 targetLanguageName,
                 targetLanguageCode,
-                webContext);
+                webContext,
+                tense);
 
             var result = await GenerateJsonAsync<GeminiWritingPracticePayload>(prompt, 0.72, cancellationToken);
 
@@ -592,6 +675,49 @@ namespace TocflQuiz.Services
             throw new InvalidOperationException("Gemini trả về dữ liệu không đúng định dạng JSON.");
         }
 
+        private static async Task<string> GenerateTextAsync(
+            string prompt,
+            double temperature,
+            CancellationToken cancellationToken)
+        {
+            var settings = SettingsService.GetGeminiSettings();
+            if (string.IsNullOrWhiteSpace(settings.ApiKey))
+                throw new InvalidOperationException("Chưa cấu hình Gemini API key. Hãy mở cài đặt ngoài màn hình chính để gắn key.");
+
+            var model = NormalizeModel(settings.Model);
+            var url =
+                $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(settings.ApiKey)}";
+
+            var body = new
+            {
+                contents = new[]
+                {
+                    new
+                    {
+                        role = "user",
+                        parts = new[] { new { text = prompt } }
+                    }
+                },
+                generationConfig = new
+                {
+                    temperature
+                }
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json")
+            };
+
+            using var response = await Http.SendAsync(request, cancellationToken);
+            var responseText = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException(ParseGeminiError(responseText, response.StatusCode));
+
+            return ExtractText(responseText);
+        }
+
         private static string BuildExamplesPrompt(CardSet set, CardItem item)
         {
             return $$"""
@@ -627,6 +753,30 @@ Output schema:
   "imagePath": "",
   "imageAlt": "Vietnamese visual description"
 }
+""";
+        }
+
+        private static string BuildFlashcardQuestionPrompt(CardSet set, CardItem item, string question)
+        {
+            return $$"""
+You are a concise vocabulary tutor inside a flashcard app.
+Answer the user's custom question using the current card as context.
+
+Course title: {{set.Title}}
+Course language: {{set.Language}} ({{set.LanguageCode}})
+Vocabulary term: {{item.Term}}
+Vietnamese meaning: {{item.Definition}}
+Pronunciation/Pinyin: {{item.Pinyin}}
+
+User question:
+{{question}}
+
+Requirements:
+- Answer in Vietnamese unless the user explicitly asks for another language.
+- Keep the answer practical and directly tied to this card.
+- If useful, include 1-3 short examples in the course language with Vietnamese meaning.
+- Do not invent facts. If the question cannot be answered from language usage, say what is uncertain.
+- Do not use Markdown tables or code fences.
 """;
         }
 
@@ -741,7 +891,8 @@ Output schema:
             int messageCount,
             string? targetLanguageName,
             string? targetLanguageCode,
-            bool includeVietnameseAids)
+            bool includeVietnameseAids,
+            string? tense = null)
         {
             var words = (vocabulary ?? Enumerable.Empty<CardItem>())
                 .Where(x => !string.IsNullOrWhiteSpace(x.Term))
@@ -777,9 +928,16 @@ Output schema:
     { "side": "right", "text": "message text", "pauseSeconds": 0.8 }
 """;
 
+            var tenseInstruction = "";
+            if (!string.IsNullOrWhiteSpace(tense))
+            {
+                tenseInstruction = $"\nGrammar restriction: All sentences in the dialogue must strictly use the '{tense}' grammatical tense.";
+            }
+
             return $$"""
 You are a language teacher creating a short listening dialogue for a vocabulary-learning app.
 Create a natural two-person dialogue with exactly {{count}} short messages.
+{{tenseInstruction}}
 
 Course title: {{set?.Title}}
 Course language: {{set?.Language}} ({{set?.LanguageCode}})
@@ -821,7 +979,8 @@ Output schema:
             string difficultyInstruction,
             string? targetLanguageName,
             string? targetLanguageCode,
-            string webContext)
+            string webContext,
+            string? tense = null)
         {
             var words = vocabulary
                 .Where(x => !string.IsNullOrWhiteSpace(x.Term))
@@ -842,9 +1001,16 @@ Output schema:
             var languageName = FirstNonEmpty(targetLanguageName, set?.Language, "English");
             var languageCode = FirstNonEmpty(targetLanguageCode, set?.LanguageCode, "en");
 
+            var tenseInstruction = "";
+            if (!string.IsNullOrWhiteSpace(tense))
+            {
+                tenseInstruction = $"\nGrammar restriction: All sentences in the target-language paragraph must strictly use the '{tense}' grammatical tense.";
+            }
+
             return $$"""
 You are a language teacher creating a short guided writing exercise.
 The app provides a topic, optional web-search context, and course vocabulary. Create a realistic Vietnamese source text plus an equivalent target-language answer.
+{{tenseInstruction}}
 
 Course title: {{set?.Title}}
 Course language: {{set?.Language}} ({{set?.LanguageCode}})

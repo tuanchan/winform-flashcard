@@ -6,6 +6,7 @@ namespace TocflQuiz.Models
     public sealed class CardSet
     {
         public string Id { get; set; } = $"set_{DateTime.Now:yyyyMMdd_HHmmss}";
+        public string? ServerId { get; set; }
         public string Title { get; set; } = "Untitled";
         public string? Description { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
@@ -19,12 +20,15 @@ namespace TocflQuiz.Models
         public string? CoverImagePath { get; set; }
         public int VocabCount { get; set; }
         public string? TopicId { get; set; }
+        public string SyncOrigin { get; set; } = "local";
+        public bool HasLocalNameConflict { get; set; }
 
         public List<CardItem> Items { get; set; } = new();
     }
 
     public sealed class CardItem
     {
+        public string Id { get; set; } = Guid.NewGuid().ToString();
         public string Term { get; set; } = "";
         public string Definition { get; set; } = "";
         public string? Pinyin { get; set; } // optional: lấy từ (...) cuối dòng nếu có

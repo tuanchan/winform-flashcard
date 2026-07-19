@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Quiz</title>
     <link rel="stylesheet" href="src/quiz-feature.css">
+    <link rel="stylesheet" href="src/phaohoa.css">
     <link rel="stylesheet" href="src/unified-ui.css">
     <script src="src/unified-toast.js" defer></script>
   </head>
@@ -25,6 +26,39 @@
 
       <div id="quizHost"></div>
     </div>
+
+    <div id="quizMatchView" class="match-view hidden">
+      <div class="match-shell">
+        <div class="match-topbar">
+          <div class="match-title-block">
+            <div class="match-title">Ghép thẻ</div>
+            <div id="matchSubtitle" class="match-subtitle">Chọn 2 ô cùng nghĩa để xóa khỏi bàn.</div>
+          </div>
+          <div class="match-stats">
+            <div class="match-stat">
+              <span>Thời gian</span>
+              <strong id="matchTimer">0.0s</strong>
+            </div>
+            <div class="match-stat">
+              <span>Còn lại</span>
+              <strong id="matchRemaining">0</strong>
+            </div>
+            <button class="match-restart-btn" type="button" onclick="restartMatchGame()">Chơi lại</button>
+          </div>
+        </div>
+        <div id="matchBoard" class="match-board"></div>
+        <div id="matchComplete" class="match-complete hidden">
+          <div class="match-complete-card">
+            <div class="match-complete-kicker">Hoàn thành</div>
+            <div id="matchCompleteTime" class="match-complete-time">0.0s</div>
+            <div id="matchCompleteDetail" class="match-complete-detail">Bạn đã ghép xong tất cả thẻ.</div>
+            <button class="match-primary-btn" type="button" onclick="restartMatchGame()">Chơi lại</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="quizLearnView" class="learn-view hidden"></div>
 
     <!-- footer -->
     <div class="footer" id="footerContent">
@@ -82,6 +116,10 @@
         </div>
 
         <div class="togRow">
+          <button class="learn-mode-btn" id="btnLearnMode" type="button" aria-pressed="false">
+            <span class="learn-mode-icon" aria-hidden="true"></span>
+            <span>Học Chuyên Sâu</span>
+          </button>
           <div class="togLine">
             <div>Trắc nghiệm (4 đáp án)</div>
             <div class="switch on" id="swMulti"><div class="knob"></div></div>
@@ -91,11 +129,8 @@
             <div class="switch" id="swEssay"><div class="knob"></div></div>
           </div>
           <div class="togLine">
-            <div class="gemini-toggle-label">
-              <img src="icon/gemini-color.svg" alt="" />
-              Đặt câu
-            </div>
-            <div class="switch" id="swSentence"><div class="knob"></div></div>
+            <div>Ghép thẻ</div>
+            <div class="switch" id="swMatch"><div class="knob"></div></div>
           </div>
         </div>
 
@@ -139,6 +174,10 @@
 
     <!-- result overlay -->
     <div class="overlay hidden" id="resultOverlay">
+      <div class="pyro quiz-result-pyro hidden" id="resultPyro" aria-hidden="true">
+        <div class="before"></div>
+        <div class="after"></div>
+      </div>
       <div class="dlg">
         <div class="dlgHead">
           <div class="dlgTitleWrap">
@@ -165,6 +204,8 @@
     </div>
 
     <script src="src/quiz-feature.state.js" defer></script>
+    <script src="src/quiz-feature.learn.js" defer></script>
+    <script src="src/quiz-feature.match.js" defer></script>
     <script src="src/quiz-feature.setup.js" defer></script>
     <script src="src/quiz-feature.render.js" defer></script>
     <script src="src/quiz-feature.bridge.js" defer></script>

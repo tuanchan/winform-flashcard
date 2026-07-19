@@ -82,6 +82,31 @@ namespace TocflQuiz.Services
             return mp3;
         }
 
+        public static bool HasMissingAudio(CardSet? set)
+        {
+            if (set?.Items == null || set.Items.Count == 0)
+                return false;
+
+            var voice = EdgeTtsRunner.ResolveVoiceByLanguageCode(set.LanguageCode);
+
+            foreach (var item in set.Items)
+            {
+                var text = (item.Term ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+
+                var file = GetAudioFilePath(set, text, voice);
+                if (!File.Exists(file))
+                {
+                    var legacy = FindLegacyAudioFile(set, text, voice);
+                    if (string.IsNullOrWhiteSpace(legacy) || !File.Exists(legacy))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
         public static void ClearAudioCache(CardSet? set)
         {
             if (set == null)

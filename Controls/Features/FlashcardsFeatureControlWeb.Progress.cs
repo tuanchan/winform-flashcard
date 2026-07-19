@@ -34,6 +34,7 @@ namespace TocflQuiz.Controls.Features
             if (_set?.Items == null || _order.Count == 0) return;
 
             var itemIndex = _order[_index];
+            BeginSrsSyncBatchForCurrentCard(itemIndex);
             var prevState = _progressMap.TryGetValue(itemIndex, out var existing)
                 ? existing
                 : CardProgressState.None;
@@ -47,14 +48,26 @@ namespace TocflQuiz.Controls.Features
                 ? Services.FlashcardReviewResult.Good
                 : Services.FlashcardReviewResult.Again;
             Services.SpacedRepetitionService.ApplyReview(item, reviewResult);
-            Services.SpacedRepetitionService.ApplyReview(_sourceSet, key, reviewResult);
-
-            if (state == CardProgressState.Known)
-                _sessionPendingKnownKeys.Add(key);
+            if (_inDueTodayReview &&
+                _dueTodaySourceSetByItemIndex.TryGetValue(itemIndex, out var dueSourceSet) &&
+                _dueTodaySourceCardKeyByItemIndex.TryGetValue(itemIndex, out var dueSourceKey))
+            {
+                Services.SpacedRepetitionService.ApplyReview(dueSourceSet, dueSourceKey, reviewResult);
+            }
             else
-                _sessionPendingKnownKeys.Remove(key);
+            {
+                Services.SpacedRepetitionService.ApplyReview(_sourceSet, key, reviewResult);
+            }
 
-            if (_inLearningReview)
+            if (!_inDueTodayReview)
+            {
+                if (state == CardProgressState.Known)
+                    _sessionPendingKnownKeys.Add(key);
+                else
+                    _sessionPendingKnownKeys.Remove(key);
+            }
+
+            if (_inLearningReview || _inDueTodayReview)
                 _learningReviewTouched.Add(itemIndex);
 
             _undoStack.Push(new ProgressAction
@@ -75,6 +88,34 @@ namespace TocflQuiz.Controls.Features
             _lastCardIndex = -1;
             CheckCompletion();
             _ = PushStateAsync();
+        }
+
+        private void BeginSrsSyncBatchForCurrentCard(int itemIndex)
+        {
+            Models.CardSet? source = _sourceSet;
+            if (_inDueTodayReview)
+                _dueTodaySourceSetByItemIndex.TryGetValue(itemIndex, out source);
+
+            if (source == null || !_coursesWithDeferredSrsSync.Add(source))
+                return;
+
+            Services.SupabaseSyncService.Instance.BeginLocalCourseSyncBatch(source);
+        }
+
+        private void CompleteSrsSyncBatch()
+        {
+            foreach (var course in _coursesWithDeferredSrsSync)
+                Services.SupabaseSyncService.Instance.EndLocalCourseSyncBatch(course);
+
+            _coursesWithDeferredSrsSync.Clear();
+        }
+
+        private void CancelSrsSyncBatch()
+        {
+            foreach (var course in _coursesWithDeferredSrsSync)
+                Services.SupabaseSyncService.Instance.CancelLocalCourseSyncBatch(course);
+
+            _coursesWithDeferredSrsSync.Clear();
         }
 
         private void UndoProgress()
@@ -138,8 +179,7 @@ namespace TocflQuiz.Controls.Features
             if (!string.IsNullOrWhiteSpace(_sourceSet.VocabsFilePath))
                 Services.CardSetStorage.WriteCardsToFile(_sourceSet.VocabsFilePath, _sourceSet.Items);
 
-            if (!string.IsNullOrWhiteSpace(_sourceSet.ConfigFilePath))
-                Services.CardSetStorage.SaveSetJson(_sourceSet);
+            Services.CardSetStorage.SaveSetJson(_sourceSet);
 
             if (string.IsNullOrWhiteSpace(_sourceSet.NotYetFilePath) || !System.IO.File.Exists(_sourceSet.NotYetFilePath))
                 return;
@@ -154,6 +194,7 @@ namespace TocflQuiz.Controls.Features
 
         private void ResetProgress()
         {
+            CancelSrsSyncBatch();
             if (_sourceSet != null)
             {
                 Services.CardSetStorage.ResetNotYet(_sourceSet);
@@ -173,11 +214,14 @@ namespace TocflQuiz.Controls.Features
             _sessionPendingKnownKeys.Clear();
             _sessionNotYetFlushed = false;
 
-            if (_inLearningReview)
+            if (_inLearningReview || _inDueTodayReview)
             {
                 _inLearningReview = false;
+                _inDueTodayReview = false;
                 _orderBeforeReview.Clear();
                 _indexBeforeReview = 0;
+                _dueTodaySourceSetByItemIndex.Clear();
+                _dueTodaySourceCardKeyByItemIndex.Clear();
             }
 
             _index = 0;

@@ -1,6 +1,7 @@
 function openGeminiExamples() {
   const overlay = document.getElementById('geminiOverlay');
   if (overlay) overlay.classList.add('show');
+  resetGeminiQuestionPanel();
   showGeminiLoading('Đang lấy ví dụ...');
   sendAction('geminiExamples');
 }
@@ -23,6 +24,56 @@ function generateGeminiImageOnly() {
   if (status) status.textContent = 'Đang tìm ảnh trên Pixabay...';
   
   sendAction('generateGeminiImageOnly');
+}
+
+function askGeminiQuestion() {
+  const input = document.getElementById('geminiQuestionInput');
+  const question = input ? input.value.trim() : '';
+  if (!question) {
+    if (input) input.focus();
+    return;
+  }
+
+  setGeminiQuestionBusy(true, 'Gemini đang trả lời...');
+  sendAction('askGeminiQuestion', { question });
+}
+
+function setGeminiQuestionBusy(busy, text) {
+  const answer = document.getElementById('geminiQuestionAnswer');
+  const askBtn = document.getElementById('btnGeminiAsk');
+  const copyBtn = document.getElementById('btnGeminiCopyAnswer');
+
+  if (askBtn) {
+    askBtn.disabled = !!busy;
+    askBtn.textContent = busy ? 'Đang hỏi...' : 'Hỏi';
+  }
+
+  if (copyBtn && busy) copyBtn.disabled = true;
+
+  if (answer) {
+    answer.classList.remove('hidden');
+    answer.classList.toggle('loading', !!busy);
+    answer.textContent = text || '';
+  }
+}
+
+function resetGeminiQuestionPanel() {
+  const input = document.getElementById('geminiQuestionInput');
+  const answer = document.getElementById('geminiQuestionAnswer');
+  const askBtn = document.getElementById('btnGeminiAsk');
+  const copyBtn = document.getElementById('btnGeminiCopyAnswer');
+
+  if (input) input.value = '';
+  if (answer) {
+    answer.textContent = '';
+    answer.classList.add('hidden');
+    answer.classList.remove('loading');
+  }
+  if (askBtn) {
+    askBtn.disabled = false;
+    askBtn.textContent = 'Hỏi';
+  }
+  if (copyBtn) copyBtn.disabled = true;
 }
 
 function showGeminiLoading(text) {
@@ -140,6 +191,68 @@ window.showGeminiError = function(message) {
   if (content) content.classList.add('hidden');
 };
 
+window.showGeminiQuestionAnswer = function(payload) {
+  const answer = document.getElementById('geminiQuestionAnswer');
+  const askBtn = document.getElementById('btnGeminiAsk');
+  const copyBtn = document.getElementById('btnGeminiCopyAnswer');
+  const text = payload && payload.answer ? payload.answer : '';
+
+  if (askBtn) {
+    askBtn.disabled = false;
+    askBtn.textContent = 'Hỏi';
+  }
+
+  if (answer) {
+    answer.classList.remove('hidden', 'loading');
+    answer.textContent = text || 'Gemini chưa trả lời được câu hỏi này.';
+  }
+
+  if (copyBtn) copyBtn.disabled = !text;
+};
+
+window.showGeminiQuestionError = function(message) {
+  const answer = document.getElementById('geminiQuestionAnswer');
+  const askBtn = document.getElementById('btnGeminiAsk');
+  const copyBtn = document.getElementById('btnGeminiCopyAnswer');
+
+  if (askBtn) {
+    askBtn.disabled = false;
+    askBtn.textContent = 'Hỏi';
+  }
+
+  if (answer) {
+    answer.classList.remove('hidden', 'loading');
+    answer.textContent = message || 'Không trả lời được câu hỏi.';
+  }
+
+  if (copyBtn) copyBtn.disabled = true;
+};
+
+async function copyGeminiQuestionAnswer() {
+  const answer = document.getElementById('geminiQuestionAnswer');
+  const text = answer ? answer.textContent || '' : '';
+  if (!text.trim()) return;
+
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch { }
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch { }
+}
+
 function geminiEscape(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -154,6 +267,26 @@ function readGeminiField(obj, name) {
   const pascal = name.charAt(0).toUpperCase() + name.slice(1);
   return obj[name] || obj[pascal] || '';
 }
+
+function isGeminiQuestionTarget(target) {
+  return !!(target && target.closest && target.closest('.gemini-question-box'));
+}
+
+function stopGeminiQuestionShortcutLeak(e) {
+  if (!isGeminiQuestionTarget(e.target)) return;
+
+  if (e.type === 'keydown' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    askGeminiQuestion();
+  }
+
+  e.stopPropagation();
+  if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+}
+
+['keydown', 'keypress', 'keyup'].forEach(type => {
+  document.addEventListener(type, stopGeminiQuestionShortcutLeak, true);
+});
 
 document.addEventListener('click', e => {
   const overlay = document.getElementById('geminiOverlay');

@@ -336,6 +336,7 @@ namespace TocflQuiz.Services
             return new CardSet
             {
                 Id = folderName,
+                ServerId = config.ServerId,
                 Title = string.IsNullOrWhiteSpace(config.Title) ? folderName : config.Title.Trim(),
                 CreatedAt = createdAt,
                 Language = config.Language?.Trim(),
@@ -348,7 +349,9 @@ namespace TocflQuiz.Services
                 CoverImagePath = ResolveCoverImagePath(dir, config.CoverImagePath),
                 VocabCount = config.VocabCount > 0 ? config.VocabCount : items.Count,
                 Items = items,
-                TopicId = config.TopicId
+                TopicId = config.TopicId,
+                SyncOrigin = string.IsNullOrWhiteSpace(config.SyncOrigin) ? "local" : config.SyncOrigin,
+                HasLocalNameConflict = config.HasLocalNameConflict
             };
         }
 
@@ -361,6 +364,7 @@ namespace TocflQuiz.Services
 
             var config = new CardSetConfig
             {
+                ServerId = set.ServerId,
                 Title = (set.Title ?? "").Trim(),
                 CreatedAt = (set.CreatedAt == default ? DateTime.Now : set.CreatedAt).ToString("O"),
                 Language = (set.Language ?? "").Trim(),
@@ -369,6 +373,8 @@ namespace TocflQuiz.Services
                 FolderName = set.FolderName ?? Path.GetFileName(set.BaseFolder ?? ""),
                 CoverImagePath = ToConfigCoverImagePath(set),
                 TopicId = set.TopicId,
+                SyncOrigin = string.IsNullOrWhiteSpace(set.SyncOrigin) ? "local" : set.SyncOrigin,
+                HasLocalNameConflict = set.HasLocalNameConflict,
                 RelativeVocabPath = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.VocabsFileNameValue}",
                 RelativeNotYetPath = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.NotYetFileNameValue}",
                 RelativeAudioDir = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.AudioFolderNameValue}"

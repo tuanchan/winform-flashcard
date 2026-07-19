@@ -3,8 +3,10 @@ function setupEventListeners() {
     if (si) {
         si.addEventListener("input", e => {
             if (currentView === "topics") {
+                topicPage = 1;
                 renderTopics(allTopics);
             } else {
+                coursePage = 1;
                 sendToBackend("searchCourses", { query: e.target.value });
             }
         });
@@ -15,6 +17,7 @@ function setupEventListeners() {
         ss.addEventListener("change", e => {
             sortMode =
                 e && e.target ? e.target.value || "default" : "default";
+            resetCurrentPage();
             renderCourses(allCourses);
         });
     }
@@ -31,6 +34,7 @@ function setupEventListeners() {
                 e.target.title = selectedOption.textContent || "";
                 e.target.setAttribute("aria-label", selectedOption.textContent || "Language filter");
             }
+            coursePage = 1;
             renderCourses(allCourses);
         });
     }
@@ -38,6 +42,7 @@ function setupEventListeners() {
     const dueCheckbox = document.getElementById("dueFilterCheckbox");
     if (dueCheckbox) {
         dueCheckbox.addEventListener("change", () => {
+            coursePage = 1;
             renderCourses(allCourses);
         });
     }
@@ -64,7 +69,7 @@ window.startQuiz = function () {
 
 window.createCourse = function () {
     if (typeof closeWritingPractice === "function") closeWritingPractice();
-    sendToBackend("createCourse", { topicId: (window.selectedTopic ? window.selectedTopic.id : "") });
+    sendToBackend("createCourse", { topicId: (selectedTopic ? selectedTopic.id : "") });
 };
 
 window.showNotifications = function () {

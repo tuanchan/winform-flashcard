@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -14,37 +15,45 @@ namespace TocflQuiz.Controls.Features
         {
             if (_order.Count == 0) return;
             if (_completionShown) return;
+            if (!_progressTracking) return;
 
-            if (_progressTracking)
+            if (_inDueTodayReview)
             {
-                if (_inLearningReview)
-                {
-                    if (_learningReviewTouched.Count < _order.Count) return;
-                    if (_index < _order.Count - 1) return;
+                if (_learningReviewTouched.Count < _order.Count) return;
+                if (_index < _order.Count - 1) return;
 
-                    var cur = _order[_index];
-                    if (!_learningReviewTouched.Contains(cur)) return;
+                var cur = _order[_index];
+                if (!_learningReviewTouched.Contains(cur)) return;
 
-                    FlushPendingKnownToNotYet();
-                    _completionShown = true;
-                    _ = PushStateAsync();
-                    return;
-                }
-
-                int answered = _order.Count(i =>
-                    _progressMap.TryGetValue(i, out var s) && s != CardProgressState.None);
-
-                if (answered < _order.Count) return;
-
-                FlushPendingKnownToNotYet();
                 _completionShown = true;
+                CompleteSrsSyncBatch();
                 _ = PushStateAsync();
                 return;
             }
 
-            if (_visitedNonProgress.Count < _order.Count) return;
+            if (_inLearningReview)
+            {
+                if (_learningReviewTouched.Count < _order.Count) return;
+                if (_index < _order.Count - 1) return;
 
+                var cur = _order[_index];
+                if (!_learningReviewTouched.Contains(cur)) return;
+
+                FlushPendingKnownToNotYet();
+                _completionShown = true;
+                CompleteSrsSyncBatch();
+                _ = PushStateAsync();
+                return;
+            }
+
+            int answered = _order.Count(i =>
+                _progressMap.TryGetValue(i, out var s) && s != CardProgressState.None);
+
+            if (answered < _order.Count) return;
+
+            FlushPendingKnownToNotYet();
             _completionShown = true;
+            CompleteSrsSyncBatch();
             _ = PushStateAsync();
         }
 
@@ -53,6 +62,12 @@ namespace TocflQuiz.Controls.Features
             _completionShown = false;
 
             if (_inLearningReview)
+            {
+                RestoreFullOrderIfNeeded();
+                return;
+            }
+
+            if (_inDueTodayReview)
             {
                 RestoreFullOrderIfNeeded();
                 return;
@@ -117,15 +132,69 @@ namespace TocflQuiz.Controls.Features
             ShowCard();
         }
 
+        private void ReviewDueToday()
+        {
+            if (_sourceSet == null || _set == null) return;
+
+            _sourceSet.Items = Services.CardSetStorage.LoadVocabularyItems(_sourceSet);
+            var dueToday = _sourceSet.Items
+                .Where(item => Services.SpacedRepetitionService.IsDueReviewed(item, DateTime.Now))
+                .Select(CloneCard)
+                .ToList();
+
+            _completionShown = false;
+
+            if (dueToday.Count == 0)
+            {
+                _ = PushStateAsync();
+                return;
+            }
+
+            _orderBeforeReview = new List<int>(_order);
+            _indexBeforeReview = _index;
+            _progressTrackingBeforeDueTodayReview = _progressTracking;
+
+            _inDueTodayReview = true;
+            _inLearningReview = false;
+            _progressTracking = true;
+            _set.Items = dueToday;
+            _dueTodaySourceSetByItemIndex.Clear();
+            _dueTodaySourceCardKeyByItemIndex.Clear();
+            for (var i = 0; i < dueToday.Count; i++)
+            {
+                _dueTodaySourceSetByItemIndex[i] = _sourceSet;
+                _dueTodaySourceCardKeyByItemIndex[i] = Services.CardSetStorage.BuildCardKey(dueToday[i]);
+            }
+            _order = Enumerable.Range(0, dueToday.Count).ToList();
+            _index = 0;
+            _lastCardIndex = -1;
+            _learningReviewTouched.Clear();
+
+            ShowCard();
+        }
+
         private void RestoreFullOrderIfNeeded()
         {
-            if (!_inLearningReview) return;
+            if (!_inLearningReview && !_inDueTodayReview) return;
 
             if (_orderBeforeReview == null || _orderBeforeReview.Count == 0)
             {
                 _inLearningReview = false;
+                if (_inDueTodayReview)
+                {
+                    _inDueTodayReview = false;
+                    _progressTracking = _progressTrackingBeforeDueTodayReview;
+                    if (_sourceSet != null && _set != null)
+                        _set.Items = Services.CardSetStorage.LoadStudyItems(_sourceSet);
+                }
                 RebuildOrder(false);
                 return;
+            }
+
+            if (_inDueTodayReview && _sourceSet != null && _set != null)
+            {
+                _set.Items = Services.CardSetStorage.LoadStudyItems(_sourceSet);
+                _progressTracking = _progressTrackingBeforeDueTodayReview;
             }
 
             _order = new List<int>(_orderBeforeReview);
@@ -134,6 +203,9 @@ namespace TocflQuiz.Controls.Features
             _completionShown = false;
             _orderBeforeReview.Clear();
             _inLearningReview = false;
+            _inDueTodayReview = false;
+            _dueTodaySourceSetByItemIndex.Clear();
+            _dueTodaySourceCardKeyByItemIndex.Clear();
 
             ShowCard();
         }
@@ -147,7 +219,7 @@ namespace TocflQuiz.Controls.Features
             int learning;
             int remaining;
 
-            if (_inLearningReview)
+            if (_inLearningReview || _inDueTodayReview)
             {
                 total = _order.Count;
                 var touched = _learningReviewTouched;
@@ -167,13 +239,26 @@ namespace TocflQuiz.Controls.Features
             return new
             {
                 title = _set?.Title ?? "",
-                isReview = _inLearningReview,
+                isReview = _inLearningReview || _inDueTodayReview,
+                reviewKind = _inDueTodayReview ? "dueToday" : (_inLearningReview ? "learning" : ""),
                 total,
                 known,
                 learning,
                 remaining,
-                canReviewLearning = _progressMap.Any(p => p.Value == CardProgressState.Learning)
+                canReviewLearning = _progressMap.Any(p => p.Value == CardProgressState.Learning),
+                canReviewDueToday = CountDueTodayCards() > 0
             };
+        }
+
+        private int CountDueTodayCards()
+        {
+            if (_sourceSet == null) return 0;
+
+            var items = _sourceSet.Items != null && _sourceSet.Items.Count > 0
+                ? _sourceSet.Items
+                : Services.CardSetStorage.LoadVocabularyItems(_sourceSet);
+
+            return items.Count(item => Services.SpacedRepetitionService.IsDueReviewed(item, DateTime.Now));
         }
 
         private void FlushPendingKnownToNotYet()
@@ -206,12 +291,25 @@ namespace TocflQuiz.Controls.Features
                 var json = File.ReadAllText(path);
                 var arr = JsonSerializer.Deserialize<int[]>(json) ?? Array.Empty<int>();
 
-                foreach (var idx in arr.Where(i => i >= 0 && i < _set.Items.Count))
+                if (_sourceSet?.Items != null)
                 {
-                    _set.Items[idx].IsStarred = true;
+                    foreach (var idx in arr.Where(i => i >= 0 && i < _sourceSet.Items.Count))
+                        _sourceSet.Items[idx].IsStarred = true;
                 }
 
-                Services.CardSetStorage.SaveSetJson(_set);
+                var starredKeys = new HashSet<string>(
+                    (_sourceSet?.Items ?? _set.Items)
+                        .Where(x => x.IsStarred)
+                        .Select(Services.CardSetStorage.BuildCardKey),
+                    StringComparer.Ordinal);
+
+                foreach (var item in _set.Items)
+                {
+                    if (starredKeys.Contains(Services.CardSetStorage.BuildCardKey(item)))
+                        item.IsStarred = true;
+                }
+
+                SaveCurrentStudyAndSourceFiles();
             }
             catch { }
         }

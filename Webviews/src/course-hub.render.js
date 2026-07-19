@@ -7,6 +7,10 @@ window.updateCourses = function (courses) {
                 id: updated.id,
                 title: updated.title,
                 count: updated.count,
+                memorizedCount: updated.memorizedCount,
+                reviewedCount: updated.reviewedCount,
+                unlearnedCount: updated.unlearnedCount,
+                dueCount: updated.dueCount,
                 language: updated.language || "",
                 languageCode: updated.languageCode || ""
             };
@@ -39,6 +43,7 @@ window.updateTopics = function (topics) {
 window.enterTopic = function (topic) {
     currentView = "courses";
     selectedTopic = topic;
+    coursePage = 1;
     
     const btnBack = document.getElementById("btnBackToTopics");
     if (btnBack) btnBack.style.display = "none";
@@ -54,6 +59,7 @@ window.enterTopic = function (topic) {
 window.goBackToTopics = function () {
     currentView = "topics";
     selectedTopic = null;
+    topicPage = 1;
     
     const btnBack = document.getElementById("btnBackToTopics");
     if (btnBack) btnBack.style.display = "none";
@@ -81,6 +87,7 @@ function renderTopics(topics) {
     }
     
     const view = applyTopicSort(filteredTopics);
+    const paged = getPagedItems(view, "topics");
 
     // Prepend the "+" Create Topic card
     const createCard = document.createElement("div");
@@ -94,7 +101,7 @@ function renderTopics(topics) {
     createCard.onclick = () => window.requestCreateTopic();
     grid.appendChild(createCard);
 
-    view.forEach(topic => {
+    paged.items.forEach(topic => {
         const tile = document.createElement("div");
         tile.className = "course course-card topic-card";
         const coverImageUrl = topic.coverImageUrl || "https://app/Webviews/icon/bg-card.png";
@@ -149,6 +156,7 @@ function renderTopics(topics) {
         grid.appendChild(tile);
     });
 
+    renderCoursePagination(paged, "topics");
     info.textContent = `Có ${filteredTopics.length} chủ đề`;
     document.getElementById("dashboardTitle").textContent = "Danh sách chủ đề";
 }
@@ -210,6 +218,7 @@ function renderCourses(courses) {
     const source = topicFiltered.slice();
     rebuildLanguageFilter(source);
     const view = applySort(applyFilters(source));
+    const paged = getPagedItems(view, "courses");
 
     // Prepend the "← Quay lại" card
     const backCard = document.createElement("div");
@@ -235,27 +244,39 @@ function renderCourses(courses) {
     createCard.onclick = () => window.createCourse();
     grid.appendChild(createCard);
 
-    view.forEach(course => {
+    paged.items.forEach(course => {
         const tile = document.createElement("div");
         tile.className = "course course-card";
         const coverImageUrl = course.coverImageUrl || "https://app/Webviews/icon/bg-card.png";
         tile.classList.add("has-cover");
         tile.style.setProperty("--course-cover-image", `url("${String(coverImageUrl).replaceAll('"', '%22')}")`);
+        const totalCount = toCourseNumber(course.count);
+        const memorizedCount = toCourseNumber(course.memorizedCount);
+        const fallbackReviewed = Math.max(0, totalCount - toCourseNumber(course.unlearnedCount));
+        const reviewedCount = Math.max(
+            memorizedCount,
+            course.reviewedCount == null ? fallbackReviewed : toCourseNumber(course.reviewedCount)
+        );
+        const memorizedHtml = memorizedCount > 0
+            ? `<div class="card-stat-line card-stat-line-memorized"><span class="card-stat-number">${memorizedCount}</span> thẻ đã thuộc</div>`
+            : "";
+        const localConflictHtml = course.isLocalConflict
+            ? `<span class="local-course-conflict" title="HP LOCAL" aria-label="HP LOCAL"><img src="icon/triangle-exclamation-solid-full.svg" alt="HP LOCAL"></span>`
+            : "";
 
         tile.innerHTML = `
             <div class="card-header">
                 <span class="card-title" title="${escapeHtml(course.title)}">${escapeHtml(course.title)}</span>
+                ${localConflictHtml}
                 <div class="card-actions">
                     <button class="card-action-btn edit-btn" title="Sửa">Sửa</button>
                     <button class="card-action-btn delete-btn" title="Xóa">Xóa</button>
                 </div>
             </div>
             <div class="card-body">
-                <div class="card-meta">
-                    <svg class="meta-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                        <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
-                    </svg>
-                    <span class="card-count">${Number(course.unlearnedCount ?? course.count ?? 0)} thẻ chưa thuộc</span>
+                <div class="card-stats">
+                    ${memorizedHtml}
+                    <div class="card-stat-line"><span class="card-stat-number">${reviewedCount}</span> thẻ đã ôn</div>
                 </div>
             </div>
         `;
@@ -285,12 +306,120 @@ function renderCourses(courses) {
         grid.appendChild(tile);
     });
 
+    renderCoursePagination(paged, "courses");
     info.textContent = `Có ${view.length} học phần`;
     if (selectedTopic) {
         document.getElementById("dashboardTitle").textContent = selectedTopic.title;
     }
 
     refreshHeroText();
+}
+
+function resetCurrentPage() {
+    if (currentView === "topics") {
+        topicPage = 1;
+    } else {
+        coursePage = 1;
+    }
+}
+
+function getPagedItems(items, viewName) {
+    const list = Array.isArray(items) ? items : [];
+    const totalPages = Math.max(1, Math.ceil(list.length / COURSE_PAGE_SIZE));
+    const rawPage = viewName === "topics" ? topicPage : coursePage;
+    const page = Math.min(totalPages, Math.max(1, parseInt(rawPage, 10) || 1));
+
+    if (viewName === "topics") {
+        topicPage = page;
+    } else {
+        coursePage = page;
+    }
+
+    const start = (page - 1) * COURSE_PAGE_SIZE;
+    return {
+        items: list.slice(start, start + COURSE_PAGE_SIZE),
+        page,
+        totalPages,
+        totalItems: list.length
+    };
+}
+
+function renderCoursePagination(paged, viewName) {
+    const grid = document.getElementById("courseGrid");
+    if (!grid || !grid.parentElement) return;
+
+    let nav = document.getElementById("coursePaginationNav");
+    if (!nav) {
+        nav = document.createElement("nav");
+        nav.id = "coursePaginationNav";
+        nav.className = "course-pagination-nav";
+        nav.setAttribute("aria-label", "pagination");
+        grid.insertAdjacentElement("afterend", nav);
+    }
+
+    if (!paged || paged.totalPages <= 1) {
+        nav.innerHTML = "";
+        nav.classList.add("hidden");
+        return;
+    }
+
+    nav.classList.remove("hidden");
+    const page = paged.page;
+    const totalPages = paged.totalPages;
+    const pages = buildPaginationPages(page, totalPages);
+
+    nav.innerHTML = `
+        <ul class="pagination">
+            <li>
+                <a href="#" class="${page <= 1 ? "disabled" : ""}" data-page="${Math.max(1, page - 1)}" aria-label="previous set of pages">
+                    <span aria-hidden="true">&laquo;</span>
+                    <span class="visuallyhidden">previous set of pages</span>
+                </a>
+            </li>
+            ${pages.map(item => item === "ellipsis"
+                ? `<li><span class="pagination-ellipsis" aria-hidden="true">…</span></li>`
+                : `<li><a href="#" data-page="${item}" ${item === page ? 'aria-current="page"' : ""}><span class="visuallyhidden">page </span>${item}</a></li>`
+            ).join("")}
+            <li>
+                <a href="#" class="${page >= totalPages ? "disabled" : ""}" data-page="${Math.min(totalPages, page + 1)}" aria-label="next set of pages">
+                    <span class="visuallyhidden">next set of pages</span>
+                    <span aria-hidden="true">&raquo;</span>
+                </a>
+            </li>
+        </ul>
+    `;
+
+    nav.querySelectorAll("a[data-page]").forEach(link => {
+        link.onclick = event => {
+            event.preventDefault();
+            if (link.classList.contains("disabled")) return;
+
+            const nextPage = parseInt(link.dataset.page || "1", 10) || 1;
+            if (viewName === "topics") {
+                topicPage = nextPage;
+                renderTopics(allTopics);
+            } else {
+                coursePage = nextPage;
+                renderCourses(allCourses);
+            }
+        };
+    });
+}
+
+function buildPaginationPages(current, total) {
+    if (total <= 7) {
+        return Array.from({ length: total }, (_, i) => i + 1);
+    }
+
+    const pages = [1];
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+
+    if (start > 2) pages.push("ellipsis");
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (end < total - 1) pages.push("ellipsis");
+    pages.push(total);
+    return pages;
 }
 
 function applySort(list) {
@@ -398,6 +527,7 @@ function rebuildLanguageFilter(courses) {
             div.textContent = option.textContent || "";
             div.onclick = () => {
                 languageFilter = option.value || "all";
+                coursePage = 1;
                 select.value = languageFilter;
                 select.title = option.textContent || "";
                 select.setAttribute("aria-label", option.textContent || "Language filter");
@@ -453,6 +583,10 @@ function selectCourse(course, tile) {
         id: course.id,
         title: course.title,
         count: course.count,
+        memorizedCount: course.memorizedCount,
+        reviewedCount: course.reviewedCount,
+        unlearnedCount: course.unlearnedCount,
+        dueCount: course.dueCount,
         language: course.language || "",
         languageCode: course.languageCode || ""
     };
@@ -477,6 +611,11 @@ function updateSelectedUI() {
     document.getElementById("selectedTitle").textContent = selectedSet.title;
     document.getElementById("selectedCount").textContent = selectedSet.count;
     subLine.textContent = "Chọn tính năng để học";
+}
+
+function toCourseNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.trunc(number)) : 0;
 }
 
 function refreshHeroText() {
@@ -540,7 +679,12 @@ window.rebuildSortDropdown = function () {
         div.textContent = opt.label;
 
         div.onclick = () => {
-            sortMode = opt.value;
+            if (typeof saveCourseSortMode === "function") {
+                saveCourseSortMode(opt.value);
+            } else {
+                sortMode = opt.value;
+            }
+            resetCurrentPage();
             setButtonLabel(opt.label);
             wrap.classList.remove("open");
 

@@ -201,12 +201,52 @@ namespace TocflQuiz.Controls.Features
             if (_srsApplied || _set == null)
                 return;
 
-            foreach (var q in _questions)
+            var affectedCourses = _questions
+                .Select(q => _reviewSourceByCardKey.TryGetValue(q.CardKey, out var source) ? source.Set : _set)
+                .Distinct()
+                .ToList();
+            foreach (var course in affectedCourses)
+                Services.SupabaseSyncService.Instance.BeginLocalCourseSyncBatch(course);
+
+            try
             {
-                Services.SpacedRepetitionService.ApplyReview(_set, q.CardKey, IsCorrect(q.Index));
+                foreach (var q in _questions)
+                {
+                    if (_reviewSourceByCardKey.TryGetValue(q.CardKey, out var source))
+                        Services.SpacedRepetitionService.ApplyReview(source.Set, source.CardKey, IsCorrect(q.Index));
+                    else
+                        Services.SpacedRepetitionService.ApplyReview(_set, q.CardKey, IsCorrect(q.Index));
+                }
+            }
+            finally
+            {
+                foreach (var course in affectedCourses)
+                    Services.SupabaseSyncService.Instance.EndLocalCourseSyncBatch(course);
             }
 
             _srsApplied = true;
+        }
+
+        private void HandleLearnMastered(System.Text.Json.JsonElement data)
+        {
+            if (_set?.Items == null || _set.Items.Count == 0)
+                return;
+
+            var sourceIndex = TryGetInt(data, "sourceIndex", -1);
+            if (sourceIndex < 0 || sourceIndex >= _set.Items.Count)
+                return;
+
+            var item = _set.Items[sourceIndex];
+            var cardKey = CardSetStorage.BuildCardKey(item);
+            if (string.IsNullOrWhiteSpace(cardKey))
+                return;
+
+            if (_reviewSourceByItemIndex.TryGetValue(sourceIndex, out var source))
+                Services.SpacedRepetitionService.MarkLearned(source.Set, source.CardKey);
+            else if (_reviewSourceByCardKey.TryGetValue(cardKey, out source))
+                Services.SpacedRepetitionService.MarkLearned(source.Set, source.CardKey);
+            else
+                Services.SpacedRepetitionService.MarkLearned(_set, cardKey);
         }
     }
 }

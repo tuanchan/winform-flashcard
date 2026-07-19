@@ -45,6 +45,7 @@ namespace TocflQuiz.Forms
                 var mode = GetString(root, "mode");
                 var courseId = GetString(root, "courseId");
                 var topic = GetString(root, "topic");
+                var tense = GetString(root, "tense");
                 var count = Math.Max(4, Math.Min(16, GetInt(root, "count", 6)));
                 var languageKey = GetString(root, "targetLanguageKey");
                 var languageName = GetString(root, "targetLanguageName");
@@ -53,7 +54,7 @@ namespace TocflQuiz.Forms
 
                 CardSet? sourceSet = null;
                 List<CardItem> vocabulary = new();
-                if (string.Equals(mode, "course", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(mode, "course", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "tense", StringComparison.OrdinalIgnoreCase))
                 {
                     sourceSet = _allSets.FirstOrDefault(s => string.Equals(s.Id ?? "", courseId, StringComparison.Ordinal));
                     if (sourceSet == null)
@@ -73,7 +74,8 @@ namespace TocflQuiz.Forms
                     count,
                     languageName,
                     languageCode,
-                    includeVietnameseAids: true);
+                    includeVietnameseAids: true,
+                    tense: tense);
 
                 PostSpeaking("speakingPractice", new
                 {

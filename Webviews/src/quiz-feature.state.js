@@ -9,6 +9,7 @@ const progressText = document.getElementById("progressText");
 const setTitle = document.getElementById("setTitle");
 const pageContent = document.getElementById("pageContent");
 const footerContent = document.getElementById("footerContent");
+const quizLearnView = document.getElementById("quizLearnView");
 
 const setupOverlay = document.getElementById("setupOverlay");
 const setupSetTitle = document.getElementById("setupSetTitle");
@@ -18,7 +19,8 @@ const inpCount = document.getElementById("inpCount");
 const selAnswer = document.getElementById("selAnswer");
 const swMulti = document.getElementById("swMulti");
 const swEssay = document.getElementById("swEssay");
-const swSentence = document.getElementById("swSentence");
+const swMatch = document.getElementById("swMatch");
+const btnLearnMode = document.getElementById("btnLearnMode");
 const btnStart = document.getElementById("btnStart");
 
 const ddAnswer = document.getElementById("ddAnswer");
@@ -38,6 +40,7 @@ const footerBtnPrimary = document.getElementById("footerBtnPrimary");
 const footerBtnGhost = document.getElementById("footerBtnGhost");
 
 const resultOverlay = document.getElementById("resultOverlay");
+const resultPyro = document.getElementById("resultPyro");
 const resSetTitle = document.getElementById("resSetTitle");
 const resClose = document.getElementById("resClose");
 const resOk = document.getElementById("resOk");
@@ -55,3 +58,9 @@ const btnSentenceGradeGemini = document.getElementById("btnSentenceGradeGemini")
 
 let totalQuestions = 0;
 let currentThemeDark = false;
+let quizMatchRows = [];
+let defaultLearnSettings = {
+    mc: true,
+    write: true,
+    flash: false
+};

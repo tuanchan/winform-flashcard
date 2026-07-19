@@ -11,6 +11,8 @@ namespace TocflQuiz.Forms
         public void BackToWebHome()
         {
             CloseWinHostViewsKeepToast();
+            ReloadAndSendCourses();
+            SendDashboardStatsToWeb();
             RefreshSelectedCourseCoverIfNeeded();
 
             _webView.BringToFront();

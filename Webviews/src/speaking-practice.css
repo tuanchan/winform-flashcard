@@ -46,11 +46,11 @@ body.speaking-mode {
 .speaking-options,
 .speaking-workspace {
     min-height: 0;
-    border: 1px solid rgba(77, 91, 129, .64);
+    border: 1px solid #1f2026;
     border-radius: 8px;
-    background: rgba(15, 23, 42, .72);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 18px 42px rgba(0, 0, 0, .24);
+    background: #0b0c0f;
+    backdrop-filter: none;
+    box-shadow: none;
 }
 
 .speaking-options {
@@ -89,11 +89,13 @@ body.speaking-mode {
 }
 
 #speakingTopicWrap,
+#speakingTenseWrap,
 .speaking-voice-custom {
     display: none;
 }
 
 .speaking-modal.topic-mode #speakingTopicWrap,
+.speaking-modal.tense-mode #speakingTenseWrap,
 .speaking-modal.custom-voice .speaking-voice-custom {
     display: flex;
 }
