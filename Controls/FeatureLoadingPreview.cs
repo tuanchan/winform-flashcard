@@ -29,6 +29,15 @@ internal sealed class FeatureLoadingPreview : Control
         preview.BringToFront();
     }
 
+    internal static void SetTheme(Control owner, bool dark)
+    {
+        foreach (var preview in owner.Controls.OfType<FeatureLoadingPreview>())
+        {
+            preview.web.BackColor = dark ? Color.FromArgb(15, 16, 20) : Color.FromArgb(248, 249, 251);
+            preview.Invalidate();
+        }
+    }
+
     private FeatureLoadingPreview(WebView2 web, FeaturePreviewLayout layout)
     {
         this.web = web;

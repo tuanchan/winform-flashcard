@@ -242,6 +242,7 @@ namespace TocflQuiz.Controls.Features
 
         public void SetDarkMode(bool isDark)
         {
+            TocflQuiz.Controls.FeatureLoadingPreview.SetTheme(this, isDark);
             _isDarkMode = isDark;
             _ = PushStateAsync();
         }
