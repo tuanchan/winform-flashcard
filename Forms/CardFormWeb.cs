@@ -105,6 +105,7 @@ namespace TocflQuiz.Forms
             FormClosed += (_, __) =>
             {
                 _geminiModelTestCts?.Cancel();
+                CancelSpeakingTurn();
                 if (_fullscreenKeyFilter != null)
                 {
                     Application.RemoveMessageFilter(_fullscreenKeyFilter);

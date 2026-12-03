@@ -311,6 +311,19 @@ namespace TocflQuiz.Forms
                         SendSpeakingOptionsToWeb();
                         break;
 
+                    case "generateSpeakingTurn":
+                        _ = GenerateSpeakingTurnAsync(msg.Data);
+                        break;
+                    case "recognizeSpeakingAnswer":
+                        _ = RecognizeSpeakingAnswerAsync(msg.Data);
+                        break;
+                    case "stopSpeakingAnswer":
+                        _speakingRecognizer?.RecognizeAsyncStop();
+                        break;
+                    case "cancelSpeakingTurn":
+                        CancelSpeakingTurn();
+                        break;
+
                     case "generateSpeakingPractice":
                         if (!EnsureApiKeysOrPrompt(requireGemini: true, requirePixabay: false))
                             return;

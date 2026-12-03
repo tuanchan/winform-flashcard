@@ -13,6 +13,27 @@
     let audioSessionId = "";
     let pendingAutoPlayIndex = -1;
     const audioCache = new Map();
+    let adaptiveContext = null;
+    let adaptiveRequestId = '';
+    let adaptivePending = false;
+    let adaptiveError = '';
+    let previousPracticeMode = 'guided';
+    let adaptiveRecognitionId = '';
+    const isAdaptive = () => $('speakingPracticeMode')?.value === 'adaptive';
+
+    function cancelAdaptiveTurn() {
+        adaptiveRequestId = ''; adaptiveRecognitionId = ''; adaptivePending = false; adaptiveError = '';
+        post('cancelSpeakingTurn');
+    }
+
+    function requestAdaptiveTurn() {
+        if (!adaptiveContext || adaptivePending || !isAdaptive()) return;
+        adaptiveRequestId = crypto.randomUUID(); adaptivePending = true; adaptiveError = '';
+        renderMessages(); setStatus('AI đang chuẩn bị câu tiếp theo và giọng đọc…');
+        const history = messages.filter(item => item.role === 'ai' || item.transcript)
+            .slice(-16).map(item => ({role:item.role, text:item.role === 'ai' ? item.text : item.transcript}));
+        post('generateSpeakingTurn', {...adaptiveContext, sessionId:audioSessionId, requestId:adaptiveRequestId, history:JSON.stringify(history)});
+    }
 
     const $ = id => document.getElementById(id);
 
@@ -45,7 +66,15 @@
             renderCourses($("speakingCourseSelect")?.value || selectedSet?.id || "");
         });
         $("speakingCourseSelect")?.addEventListener("change", syncLanguageFromCourse);
-        $("speakingPracticeMode")?.addEventListener("change", renderMessages);
+        $('speakingPracticeMode')?.addEventListener('change', () => {
+            if (isAdaptive() || previousPracticeMode === 'adaptive') {
+                cancelAdaptiveTurn(); clearSpeakingAudio(); stopRecognition();
+                window.LocalSpeechPractice?.close(); messages = []; adaptiveContext = null;
+                setStatus('Bấm tạo đối thoại để bắt đầu chế độ đã chọn.');
+            }
+            previousPracticeMode = $('speakingPracticeMode').value;
+            renderMessages();
+        });
 
         document.addEventListener("keydown", e => {
             if (e.key === "Escape" && document.body.classList.contains("speaking-mode")) {
@@ -67,6 +96,7 @@
     };
 
     window.closeSpeakingPractice = function () {
+        cancelAdaptiveTurn();
         window.LocalSpeechPractice?.close();
         stopRecognition();
         clearSpeakingAudio();
@@ -202,6 +232,14 @@
             ? ($("speakingTenseSelect")?.value || "")
             : "";
         clearSpeakingAudio();
+        cancelAdaptiveTurn();
+        if (isAdaptive()) {
+            stopRecognition(); messages = [];
+            adaptiveContext = { courseId, topic, tense, difficulty, languageCode:target.languageCode, voice:target.voice };
+            audioSessionId = crypto.randomUUID();
+            requestAdaptiveTurn();
+            return;
+        }
         post("generateSpeakingPractice", {
             mode: sourceMode,
             courseId,
@@ -217,6 +255,11 @@
     }
 
     function resetConversation() {
+        if (isAdaptive()) {
+            cancelAdaptiveTurn(); clearSpeakingAudio(); stopRecognition();
+            messages = []; audioSessionId = crypto.randomUUID();
+            requestAdaptiveTurn(); renderMessages(); return;
+        }
         stopRecognition();
         stopAudio();
         messages.forEach(x => {
@@ -250,7 +293,7 @@
     function renderMessages() {
         const list = $("speakingMessageList");
         if (!list) return;
-        if (!messages.length) {
+        if (!messages.length && !adaptivePending && !adaptiveError) {
             list.innerHTML = `<div class="speaking-empty">Chưa có đối thoại luyện nói.</div>`;
             return;
         }
@@ -284,6 +327,7 @@
                                         <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A5.5 5.5 0 0 0 7 8c0 1.3.5 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"></path><line x1="9" y1="18" x2="15" y2="18"></line><line x1="10" y1="22" x2="14" y2="22"></line></svg>
                                     </button>` : ""}
                                 <button class="speaking-icon-btn ${recordingIndex === index ? "recording" : ""}" type="button"
+                                    ${user && isAdaptive() && (adaptivePending || index !== messages.length - 1 || item.transcript) ? 'disabled' : ''}
                                     data-speaking-action="${user ? "mic" : "play"}" data-speaking-index="${index}"
                                     title="${user ? "Bấm để nói" : "Nghe AI đọc"}" aria-label="${user ? "Bấm để nói" : "Nghe AI đọc"}">
                                     ${user
@@ -301,6 +345,12 @@
                 </article>`;
         }).join("");
 
+        if (adaptivePending) list.insertAdjacentHTML('beforeend', `<article class="speaking-message ai"><div class="speaking-bubble speaking-glass-thinking" role="status" aria-label="AI đang chuẩn bị nội dung và âm thanh" aria-busy="true"><span></span><span></span><span></span></div></article>`);
+        if (adaptiveError) {
+            list.insertAdjacentHTML('beforeend', `<div class="speaking-turn-error" role="status">${esc(adaptiveError)} <button type="button" class="btn" data-adaptive-retry>Thử lại</button></div>`);
+            list.querySelector('[data-adaptive-retry]')?.addEventListener('click', requestAdaptiveTurn);
+        }
+
         list.querySelectorAll("[data-speaking-action]").forEach(button => {
             button.addEventListener("click", () => {
                 const index = Number(button.dataset.speakingIndex);
@@ -312,6 +362,7 @@
     }
 
     function openImportPanel() {
+        if (isAdaptive()) { showToast('Chọn Nói theo form hoặc Nói tự do để nhập kịch bản có sẵn.', 'warn'); return; }
         $("speakingImportPanel")?.classList.add("show");
         setTimeout(() => {
             const input = $("speakingImportJson");
@@ -498,11 +549,20 @@
     }
 
     function toggleRecognition(index) {
+        if (isAdaptive() && (adaptivePending || index !== messages.length - 1 || messages[index]?.transcript)) return;
+        if (isAdaptive()) {
+            if (recordingIndex === index) { post('stopSpeakingAnswer'); setStatus('Đang nhận câu trả lời…'); return; }
+            pendingAutoPlayIndex = -1; stopAudio();
+            adaptiveRecognitionId = crypto.randomUUID();
+            recordingIndex = index; renderMessages(); setStatus('Đang nghe… Hãy trả lời tự nhiên.');
+            post('recognizeSpeakingAnswer', {sessionId:audioSessionId, requestId:adaptiveRecognitionId, index, languageCode:adaptiveContext.languageCode});
+            return;
+        }
         pendingAutoPlayIndex = -1;
         stopAudio();
         const selected = messages[index];
         const language = selected?.languageCode || targetInfo().languageCode || 'en-US';
-        if (selected && window.LocalSpeechPractice && ['en', 'de', 'ja', 'zh', 'ko'].includes(language.toLowerCase().split('-')[0])) {
+        if (!isAdaptive() && selected && window.LocalSpeechPractice && ['en', 'de', 'ja', 'zh', 'ko'].includes(language.toLowerCase().split('-')[0])) {
             stopRecognition();
             if (audio) { audio.pause(); audio = null; }
             const session = audioSessionId;
@@ -576,6 +636,7 @@
         setStatus(transcript ? "Đã nhận diện xong. Bạn có thể bấm micro để nói lại." : "Không nhận được giọng nói.");
         renderMessages();
         document.querySelector(`[data-speaking-index="${index}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (isAdaptive()) { if (transcript?.trim()) requestAdaptiveTurn(); return; }
         playNextAiAfterAnswer(index);
     }
 
@@ -772,6 +833,28 @@
     window.handleSpeakingHostMessage = function (message) {
         const msg = typeof message === "string" ? JSON.parse(message) : (message || {});
         const data = msg.data || {};
+        if (msg.action === 'speakingAnswerRecognized' || msg.action === 'speakingAnswerFailed') {
+            if (!isAdaptive() || !adaptiveRecognitionId || data.requestId !== adaptiveRecognitionId || data.sessionId !== audioSessionId) return;
+            adaptiveRecognitionId = ''; recordingIndex = -1;
+            if (msg.action === 'speakingAnswerFailed') { renderMessages(); setStatus(data.text || 'Không nhận được giọng nói.'); return; }
+            finishRecognition(Number(data.index), String(data.transcript || ''));
+            return;
+        }
+        if (msg.action === 'speakingTurnReady' || msg.action === 'speakingTurnFailed') {
+            if (!isAdaptive() || !adaptiveRequestId || data.requestId !== adaptiveRequestId || data.sessionId !== audioSessionId) return;
+            adaptivePending = false; adaptiveRequestId = '';
+            if (msg.action === 'speakingTurnFailed') { adaptiveError = data.text || 'Chưa tạo được câu tiếp theo.'; renderMessages(); setStatus(adaptiveError); return; }
+            if (!data.text || !data.base64) { adaptiveError = 'Chưa có đủ nội dung và âm thanh. Hãy thử lại.'; renderMessages(); return; }
+            const index = messages.length;
+            try {
+                const url = audioUrlFromBase64(data.base64);
+                messages.push({role:'ai',text:data.text,vietnamese:data.vietnamese || '',languageCode:adaptiveContext.languageCode,voice:adaptiveContext.voice,audioStatus:'ready'});
+                audioCache.set(index, url);
+                messages.push({role:'user',text:'',transcript:'',score:null,languageCode:adaptiveContext.languageCode,voice:adaptiveContext.voice});
+                renderMessages(); playAi(index);
+            } catch { adaptiveError = 'Không đọc được âm thanh. Hãy thử lại.'; renderMessages(); }
+            return;
+        }
         if (msg.action === "speakingOptions") {
             courses = Array.isArray(data.courses) ? data.courses : [];
             voices = Array.isArray(data.voices) ? data.voices : [];
@@ -783,6 +866,7 @@
             setBusy(!!data.busy);
             if (data.busy) setStatus("Gemini đang tạo hội thoại...");
         } else if (msg.action === "speakingPractice") {
+            if (isAdaptive()) return;
             clearSpeakingAudio();
             $("speakingTitle").textContent = data.title || "Hội thoại luyện nói";
             messages = (Array.isArray(data.messages) ? data.messages : []).map((x, index) => ({

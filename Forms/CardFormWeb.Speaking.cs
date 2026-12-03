@@ -14,6 +14,87 @@ namespace TocflQuiz.Forms
     public sealed partial class CardFormWeb
     {
         private CancellationTokenSource? _speakingAudioCts;
+        private CancellationTokenSource? _speakingTurnCts;
+        private System.Speech.Recognition.SpeechRecognitionEngine? _speakingRecognizer;
+
+        private async Task RecognizeSpeakingAnswerAsync(string data)
+        {
+            _speakingRecognizer?.RecognizeAsyncCancel();
+            var root = ParsePayload(data);
+            var sessionId = GetString(root, "sessionId");
+            var requestId = GetString(root, "requestId");
+            var index = GetInt(root, "index", -1);
+            System.Speech.Recognition.SpeechRecognitionEngine? engine = null;
+            try
+            {
+                var language = GetString(root, "languageCode").Replace('_', '-');
+                var recognizers = System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers();
+                var installed = recognizers.FirstOrDefault(info => info.Culture.Name.Equals(language, StringComparison.OrdinalIgnoreCase))
+                    ?? recognizers.FirstOrDefault(info => info.Culture.TwoLetterISOLanguageName.Equals(language.Split('-')[0], StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"Windows chưa có bộ nhận giọng nói cho {language}. Cài gói Speech tương ứng trong Settings → Time & language → Speech.");
+                engine = new System.Speech.Recognition.SpeechRecognitionEngine(installed);
+                _speakingRecognizer = engine;
+                engine.LoadGrammar(new System.Speech.Recognition.DictationGrammar());
+                engine.SetInputToDefaultAudioDevice();
+                engine.InitialSilenceTimeout = TimeSpan.FromSeconds(8);
+                engine.EndSilenceTimeout = TimeSpan.FromSeconds(1.5);
+                var completed = new TaskCompletionSource<System.Speech.Recognition.RecognizeCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+                engine.RecognizeCompleted += (_, e) => completed.TrySetResult(e);
+                engine.RecognizeAsync(System.Speech.Recognition.RecognizeMode.Single);
+                var result = await completed.Task.WaitAsync(TimeSpan.FromSeconds(35));
+                if (result.Cancelled || !ReferenceEquals(_speakingRecognizer, engine)) return;
+                if (result.Error != null) throw result.Error;
+                PostSpeaking("speakingAnswerRecognized", new { sessionId, requestId, index, transcript = result.Result?.Text ?? "" });
+            }
+            catch (Exception error)
+            {
+                PostSpeaking("speakingAnswerFailed", new { sessionId, requestId, index, text = error.Message });
+            }
+            finally
+            {
+                if (ReferenceEquals(_speakingRecognizer, engine)) _speakingRecognizer = null;
+                engine?.Dispose();
+            }
+        }
+
+        private void CancelSpeakingTurn()
+        {
+            _speakingTurnCts?.Cancel();
+            _speakingRecognizer?.RecognizeAsyncCancel();
+        }
+
+        private async Task GenerateSpeakingTurnAsync(string data)
+        {
+            CancelSpeakingTurn();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            _speakingTurnCts = cts;
+            var root = ParsePayload(data);
+            var requestId = GetString(root, "requestId");
+            var sessionId = GetString(root, "sessionId");
+            try
+            {
+                var courseId = GetString(root, "courseId");
+                var course = _allSets.FirstOrDefault(set => set.Id == courseId);
+                var vocabulary = course == null ? "" : string.Join(", ", LoadWritingVocabularyItems(course).Take(40).Select(card => card.Term));
+                var context = JsonSerializer.Serialize(new { topic = GetString(root, "topic"), course = course?.Title, vocabulary, tense = GetString(root, "tense") });
+                var turn = await GeminiService.GenerateSpeakingTurnAsync(context, GetString(root, "languageCode"),
+                    GetString(root, "difficulty"), GetString(root, "history"), cts.Token);
+                var bytes = await EdgeTtsRunner.SynthesizeMp3Async(turn.Text, GetString(root, "voice"), cts.Token);
+                cts.Token.ThrowIfCancellationRequested();
+                // Publish the transcript and audio together; no half-ready bubble.
+                PostSpeaking("speakingTurnReady", new { sessionId, requestId, text = turn.Text, vietnamese = turn.Vietnamese, base64 = Convert.ToBase64String(bytes) });
+            }
+            catch (OperationCanceledException)
+            {
+                if (ReferenceEquals(_speakingTurnCts, cts))
+                    PostSpeaking("speakingTurnFailed", new { sessionId, requestId, text = "Đã dừng hoặc quá thời gian tạo câu. Bạn có thể thử lại." });
+            }
+            catch (Exception error)
+            {
+                PostSpeaking("speakingTurnFailed", new { sessionId, requestId, text = error.Message });
+            }
+            finally { if (ReferenceEquals(_speakingTurnCts, cts)) _speakingTurnCts = null; }
+        }
 
         private void SendSpeakingOptionsToWeb()
         {
