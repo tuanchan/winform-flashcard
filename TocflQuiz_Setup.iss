@@ -1,6 +1,6 @@
 [Setup]
 #ifndef MyAppVersion
-#define MyAppVersion "2.0.10"
+#define MyAppVersion "2.0.11"
 #endif
 #ifndef MyPublishDir
 #define MyPublishDir "bin\Publish"

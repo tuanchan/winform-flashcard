@@ -90,6 +90,7 @@ namespace TocflQuiz
                     mainForm.Activate();
 
                     splash.Close();
+                    _ = AppUpdateService.CheckOnStartupAsync(mainForm);
                 };
 
                 // Show mainForm invisibly to trigger its Load event and WebView2 initialization
