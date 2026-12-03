@@ -153,8 +153,11 @@
             <div class="feature-head">
                 <button class="btn feature-back" id="btnWritingBack" type="button">← Trang chủ</button>
                 <div class="feature-title">
-
                     <span>Luyện viết</span>
+                    <button class="writing-library-toggle" id="btnWritingLibrary" type="button"
+                        title="Kho JSON đã lưu" aria-label="Mở kho JSON đã lưu" aria-pressed="false">
+                        <img src="icon/list-solid-full.svg" alt="" aria-hidden="true">
+                    </button>
                 </div>
 
             </div>
@@ -280,11 +283,15 @@
                         <div class="writing-cloze-text" id="writingClozeText"></div>
                     </div>
 
-                    <label class="writing-field text-field writing-source-field">
+                    <div class="writing-field text-field writing-source-field">
                         <span>Tiếng Việt</span>
                         <textarea id="writingVietnameseText" readonly
                             placeholder="Bấm Tạo đoạn viết để bắt đầu"></textarea>
-                    </label>
+                        <button class="writing-save-local" id="btnWritingSaveLocal" type="button"
+                            title="Lưu JSON vào máy" aria-label="Lưu JSON vào máy">
+                            <img src="icon/floppy-disk-solid-full.svg" alt="" aria-hidden="true">
+                        </button>
+                    </div>
 
                     <div class="workspace-resizer" id="workspaceResizer"></div>
 
@@ -312,6 +319,16 @@
                         <div class="writing-suggestion" id="writingSuggestion"></div>
                     </div>
                 </section>
+
+                <aside class="writing-library" id="writingLibrary" aria-hidden="true">
+                    <div class="writing-library-head">
+                        <span>JSON đã lưu</span>
+                        <button class="writing-library-close" id="btnWritingLibraryClose" type="button"
+                            title="Đóng" aria-label="Đóng">×</button>
+                    </div>
+                    <div class="writing-library-help">Bấm một lần để chọn, bấm đúp để áp dụng.</div>
+                    <div class="writing-library-list" id="writingLibraryList"></div>
+                </aside>
             </div>
         </div>
     </section>
@@ -567,8 +584,17 @@
 
                 <label class="settings-field">
                     <span>Model</span>
-                    <input id="geminiModel" class="settings-input" type="text" autocomplete="off"
-                        value="gemini-2.0-flash-lite" />
+                    <div class="settings-key-row">
+                        <select id="geminiModel" class="settings-input" aria-label="Model Gemini">
+                            <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
+                        </select>
+                        <button id="loadGeminiModels" class="settings-key-link" type="button"
+                            onclick="loadGeminiModels()">TẢI MODEL</button>
+                    </div>
+                    <small id="geminiModelsStatus" class="gemini-models-status" role="status" aria-live="polite"></small>
+                    <button id="testGeminiModels" class="settings-key-link" type="button" onclick="testGeminiModels()">TEST MODEL</button>
+                    <small class="gemini-models-status">Gửi yêu cầu JSON ngắn bằng key hiện tại; có dùng quota API. Kết quả chỉ đúng tại thời điểm test.</small>
+                    <small id="geminiModelTestStatus" class="gemini-models-status" role="status" aria-live="polite"></small>
                 </label>
 
                 <label class="settings-field">
@@ -623,7 +649,7 @@
                         </button>
                     </div>
                     <div class="sync-mode-note">
-                        <b>Đồng bộ:</b> chỉ tải DB xuống và thay toàn bộ local. <b>Merge:</b> giữ local và kết hợp dữ liệu DB.
+                        <b>Đồng bộ / Merge:</b> nhận dữ liệu server theo tài khoản, cập nhật từng bản ghi và giữ các thay đổi local chưa gửi.
                     </div>
                     
                     <div id="accountSyncStatus" class="account-sync-status" style="display: none;">

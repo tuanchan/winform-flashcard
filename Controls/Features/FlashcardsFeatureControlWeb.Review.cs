@@ -11,6 +11,8 @@ namespace TocflQuiz.Controls.Features
 {
     public sealed partial class FlashcardsFeatureControlWeb
     {
+        public event Action? DueReviewCompleted;
+
         private void CheckCompletion()
         {
             if (_order.Count == 0) return;
@@ -27,6 +29,7 @@ namespace TocflQuiz.Controls.Features
 
                 _completionShown = true;
                 CompleteSrsSyncBatch();
+                DueReviewCompleted?.Invoke();
                 _ = PushStateAsync();
                 return;
             }

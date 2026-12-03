@@ -161,9 +161,8 @@ namespace TocflQuiz.Controls.Features
             ApplyLegacyStarred();
             RebuildOrder(false);
 
-            _ttsEnabled = false;
-            _autoPronounce = false;
-            _ttsCache.Clear();
+            _ttsCache.Clear();
+            LoadPersistedFlashcardSettings();
             _ = PushStateAsync();
 
             // Cancel previous audio generation if running
@@ -235,9 +234,8 @@ namespace TocflQuiz.Controls.Features
             _sessionNotYetFlushed = false;
 
             RebuildOrder(false);
-            _ttsEnabled = false;
-            _autoPronounce = false;
-            _ttsCache.Clear();
+            _ttsCache.Clear();
+            LoadPersistedFlashcardSettings();
             _ = PushStateAsync();
         }
 

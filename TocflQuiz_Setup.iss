@@ -1,6 +1,10 @@
 [Setup]
-#define MyAppVersion "2.0.0"
+#ifndef MyAppVersion
+#define MyAppVersion "2.0.10"
+#endif
+#ifndef MyPublishDir
 #define MyPublishDir "bin\Publish"
+#endif
 AppName=FlashCards
 AppVersion={#MyAppVersion}
 AppPublisher=TRAN ANH TUAN

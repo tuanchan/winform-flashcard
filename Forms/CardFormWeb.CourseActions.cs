@@ -68,8 +68,17 @@ namespace TocflQuiz.Forms
 
             try
             {
+                // Dashboard must use the current files, not the CardSet.Items
+                // snapshot kept by the home screen. Newly added cards can make
+                // that snapshot lag behind Vocabs.txt until another navigation.
+                LoadAllSets();
                 var today = DateTime.Today;
-                var allCards = _allSets.SelectMany(s => s.Items ?? new List<CardItem>()).ToList();
+                var courseCards = _allSets.Select(set => new
+                {
+                    Set = set,
+                    Items = CardSetStorage.LoadVocabularyItems(set)
+                }).ToList();
+                var allCards = courseCards.SelectMany(entry => entry.Items).ToList();
 
                 var totalCards = allCards.Count;
 
@@ -79,7 +88,8 @@ namespace TocflQuiz.Forms
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Count();
 
-                var totalDue = _allSets.Sum(s => SpacedRepetitionService.CountDue(s, DateTime.Now));
+                var totalDue = courseCards.Sum(entry =>
+                    entry.Items.Count(item => SpacedRepetitionService.IsDueReviewed(item, DateTime.Now)));
 
                 var totalHard = allCards.Count(item => item.SrsLapseCount > 5);
                 var memorizedCount = allCards.Count(item => item.SrsLevel >= 5);
@@ -94,11 +104,11 @@ namespace TocflQuiz.Forms
                 }
 
                 // Language distribution
-                var langDist = _allSets
-                    .GroupBy(s => NormalizeCourseLanguageCode(s.LanguageCode, s.Language))
+                var langDist = courseCards
+                    .GroupBy(entry => NormalizeCourseLanguageCode(entry.Set.LanguageCode, entry.Set.Language))
                     .Select(g => new {
-                        lang = LanguageLabelFromCode(g.Key, g.FirstOrDefault()?.Language),
-                        count = g.Sum(s => s.Items?.Count ?? 0)
+                        lang = LanguageLabelFromCode(g.Key, g.FirstOrDefault()?.Set.Language),
+                        count = g.Sum(entry => entry.Items.Count)
                     })
                     .Where(x => !string.IsNullOrEmpty(x.lang))
                     .OrderByDescending(x => x.count)
@@ -126,11 +136,11 @@ namespace TocflQuiz.Forms
                 }
 
                 // Top hard courses
-                var topHardCourses = _allSets
-                    .Select(s => new {
-                        title = s.Title ?? "Untitled",
-                        hardCount = (s.Items ?? new List<CardItem>()).Count(item => item.SrsLapseCount > 5),
-                        totalCount = s.Items?.Count ?? 0
+                var topHardCourses = courseCards
+                    .Select(entry => new {
+                        title = entry.Set.Title ?? "Untitled",
+                        hardCount = entry.Items.Count(item => item.SrsLapseCount > 5),
+                        totalCount = entry.Items.Count
                     })
                     .Where(x => x.hardCount > 0)
                     .OrderByDescending(x => x.hardCount)

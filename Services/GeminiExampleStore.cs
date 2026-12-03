@@ -28,9 +28,17 @@ namespace TocflQuiz.Services
         {
             if (set == null || item == null) return null;
 
+            var remote = RemoteCardExampleStore.TryGet(set, item);
             var file = Load(set);
             var key = BuildKey(item);
-            return file.Items.TryGetValue(key, out var value) ? value : null;
+            file.Items.TryGetValue(key, out var value);
+            if (remote == null) return value;
+            if (value == null) return remote;
+            if (DateTimeOffset.TryParse(value.UpdatedAt, out var localAt) &&
+                DateTimeOffset.TryParse(remote.UpdatedAt, out var remoteAt) && localAt > remoteAt) return value;
+            // The server owns example rows; retain unrelated local learning aids.
+            value.Examples = remote.Examples;
+            return value;
         }
 
         public static void Save(CardSet? set, CardItem? item, GeminiExamplesPayload payload)

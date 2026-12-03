@@ -67,11 +67,29 @@ namespace TocflQuiz.Services
                 Definition = item?.Definition ?? "",
                 Pinyin = item?.Pinyin,
                 IsStarred = item?.IsStarred ?? false,
+                IsHidden = item?.IsHidden ?? false,
+                RawText = item?.RawText,
+                InputFormat = item?.InputFormat,
+                ExtraMeaning = item?.ExtraMeaning,
+                Note = item?.Note,
+                ImagePath = item?.ImagePath,
+                AudioPath = item?.AudioPath,
+                Position = item?.Position ?? -1,
                 SrsLevel = item?.SrsLevel ?? 0,
                 SrsDueDate = item?.SrsDueDate,
                 SrsLastReviewedAt = item?.SrsLastReviewedAt,
                 SrsReviewCount = item?.SrsReviewCount ?? 0,
-                SrsLapseCount = item?.SrsLapseCount ?? 0
+                SrsLapseCount = item?.SrsLapseCount ?? 0,
+                SrsEaseFactor = item?.SrsEaseFactor ?? 2.5,
+                SrsIntervalDays = item?.SrsIntervalDays ?? 0,
+                SrsCorrectCount = item?.SrsCorrectCount ?? 0,
+                Revision = item?.Revision ?? 0,
+                LastDeviceId = item?.LastDeviceId,
+                LastMutationId = item?.LastMutationId,
+                LastSyncedHash = item?.LastSyncedHash ?? "",
+                SrsRevision = item?.SrsRevision ?? 0,
+                SrsLastDeviceId = item?.SrsLastDeviceId,
+                SrsLastMutationId = item?.SrsLastMutationId
             };
         }
 

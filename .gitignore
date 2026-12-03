@@ -34,6 +34,7 @@ InstallerOutput/
 # Local/reference workspaces and temporary backups
 codebase/
 Tools/
+artifacts/
 *.bak
 zipprj.bat
 

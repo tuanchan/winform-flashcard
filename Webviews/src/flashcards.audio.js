@@ -110,6 +110,39 @@ const CHINESE_PRONUNCIATION_EQUIV = {
 let micRecognition = null;
 let micIsRecording = false;
 let micSuccessAudio = null;
+let flashcardTtsUtterance = null;
+
+function playFlashcardTtsFallback(text, languageCode) {
+  const value = String(text || '').trim();
+  if (!value) return;
+
+  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
+    window.showToast?.('Không phát được âm thanh. Windows chưa cung cấp giọng TTS cho ứng dụng.', 'error');
+    return;
+  }
+
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(value);
+    utterance.lang = normalizeMicLang(languageCode);
+    utterance.onerror = event => {
+      if (event.error !== 'interrupted' && event.error !== 'canceled') {
+        window.showToast?.('Không phát được âm thanh. Hãy kiểm tra giọng TTS và thiết bị phát mặc định của Windows.', 'error');
+      }
+      if (flashcardTtsUtterance === utterance) flashcardTtsUtterance = null;
+    };
+    utterance.onend = () => {
+      if (flashcardTtsUtterance === utterance) flashcardTtsUtterance = null;
+    };
+    flashcardTtsUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+  } catch (error) {
+    flashcardTtsUtterance = null;
+    window.showToast?.('Không phát được âm thanh. Hãy kiểm tra giọng TTS của Windows.', 'error');
+  }
+}
+
+window.playFlashcardTtsFallback = playFlashcardTtsFallback;
 
 function getMicLang() {
   const raw = state && state.settings && state.settings.languageCode
@@ -139,6 +172,10 @@ function getTargetText() {
 }
 
 function openMicPopup() {
+  if (window.LocalSpeechPractice && ['en', 'de', 'ja', 'zh', 'ko'].includes(getMicLang().toLowerCase().split('-')[0])) {
+    window.LocalSpeechPractice.open(getTargetText(), getMicLang());
+    return;
+  }
   const overlay = document.getElementById('micOverlay');
   if (!overlay) return;
 

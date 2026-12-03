@@ -20,6 +20,19 @@ let learnCorrectAudio = null;
 let learnFeedbackUnlockTimer = null;
 let learnCorrectAudioEndedHandler = null;
 let learnCorrectSoundEnabled = loadLearnCorrectSoundEnabled();
+const LEARN_CHINESE_FONT_SIZE_KEY = "quizLearn.chineseFontSize";
+let learnChineseFontSize = loadLearnChineseFontSize();
+
+function loadLearnChineseFontSize() {
+    try {
+        const size = Number(localStorage.getItem(LEARN_CHINESE_FONT_SIZE_KEY));
+        return size >= 24 && size <= 96 ? Math.round(size) : 48;
+    } catch (_) { return 48; }
+}
+
+function applyLearnChineseFontSize() {
+    quizLearnView.style.setProperty("--learn-chinese-font-size", `${learnChineseFontSize}px`);
+}
 
 function loadLearnCorrectSoundEnabled() {
     try {
@@ -46,7 +59,8 @@ function createEmptyLearnState() {
         settings: {
             mc: true,
             write: true,
-            flash: false
+            flash: false,
+            promptMode: 2
         },
         completed: false
     };
@@ -209,10 +223,12 @@ function saveLearnState() {
 }
 
 function sanitizeLearnSettings(settings) {
+    const promptMode = Number(settings?.promptMode);
     const next = {
         mc: settings?.mc !== false,
         write: settings?.write !== false,
-        flash: settings?.flash === true
+        flash: settings?.flash === true,
+        promptMode: [0, 1, 2].includes(promptMode) ? promptMode : 2
     };
     if (!next.mc && !next.write && !next.flash) next.mc = true;
     return next;
@@ -286,7 +302,7 @@ function getLearnRowById(id) {
 function buildLearnQuestion(row) {
     const enabled = getEnabledLearnTypes();
     const type = enabled[Math.floor(Math.random() * enabled.length)] || "mc";
-    const promptSide = Math.random() < 0.5 ? "definition" : "term";
+    const promptSide = getLearnPromptSide();
     const answerSide = promptSide === "definition" ? "term" : "definition";
     return {
         id: `${row.sourceIndex}:${Date.now()}:${Math.random().toString(16).slice(2)}`,
@@ -301,6 +317,12 @@ function buildLearnQuestion(row) {
         locked: false,
         choices: type === "mc" ? buildLearnChoices(row, answerSide) : []
     };
+}
+
+function getLearnPromptSide() {
+    if (learnState.settings.promptMode === 0) return "term";
+    if (learnState.settings.promptMode === 1) return "definition";
+    return Math.random() < 0.5 ? "definition" : "term";
 }
 
 function getEnabledLearnTypes() {
@@ -452,6 +474,7 @@ function buildLearnContinueBarHtml() {
 }
 
 function buildLearnSidebarHtml() {
+    applyLearnChineseFontSize();
     const q = learnState.current;
     const starred = q && learnState.starred.has(q.sourceIndex);
     return `
@@ -472,10 +495,22 @@ function buildLearnSidebarHtml() {
                     </button>
                 </div>
                 <div class="learn-sidebar-panel">
+                    <div class="learn-font-size-field">
+                        <label for="learnChineseFontSize">Cỡ chữ tiếng Trung <output id="learnChineseFontSizeValue" for="learnChineseFontSize">${learnChineseFontSize} px</output></label>
+                        <input id="learnChineseFontSize" type="range" min="24" max="96" step="1" value="${learnChineseFontSize}" />
+                    </div>
                     <h2>Loại câu hỏi</h2>
                     ${buildLearnToggleHtml("mc", "☷", "Trắc nghiệm")}
                     ${buildLearnToggleHtml("write", "✎", "Tự luận")}
                     ${buildLearnToggleHtml("flash", "▣", "Thẻ ghi nhớ")}
+                    <div class="learn-prompt-mode-field">
+                        <label for="learnPromptMode">Loại ngôn ngữ</label>
+                        <select id="learnPromptMode" class="learn-prompt-mode-select">
+                            <option value="0" ${learnState.settings.promptMode === 0 ? "selected" : ""}>Từ vựng</option>
+                            <option value="1" ${learnState.settings.promptMode === 1 ? "selected" : ""}>Nghĩa</option>
+                            <option value="2" ${learnState.settings.promptMode === 2 ? "selected" : ""}>Cả hai</option>
+                        </select>
+                    </div>
                 </div>
                 <button class="learn-reset-btn" id="learnResetBtn" type="button">Reset học lại</button>
             </div>
@@ -618,6 +653,12 @@ function clearLearnFeedbackUnlock() {
 }
 
 function bindLearnSidebarEvents() {
+    document.getElementById("learnChineseFontSize")?.addEventListener("input", event => {
+        learnChineseFontSize = Math.max(24, Math.min(96, Number(event.target.value) || 48));
+        applyLearnChineseFontSize();
+        document.getElementById("learnChineseFontSizeValue").textContent = `${learnChineseFontSize} px`;
+        try { localStorage.setItem(LEARN_CHINESE_FONT_SIZE_KEY, String(learnChineseFontSize)); } catch (_) {}
+    });
     document.getElementById("learnGearBtn")?.addEventListener("click", () => {
         learnState.settingsOpen = !learnState.settingsOpen;
         rerenderLearnSurface();
@@ -640,10 +681,35 @@ function bindLearnSidebarEvents() {
 
     document.getElementById("learnSoundBtn")?.addEventListener("click", toggleLearnCorrectSound);
     document.getElementById("learnResetBtn")?.addEventListener("click", resetLearnMode);
+    document.getElementById("learnPromptMode")?.addEventListener("change", event => {
+        setLearnPromptMode(Number(event.target.value));
+    });
 
     quizLearnView.querySelectorAll("[data-learn-toggle]").forEach(btn => {
         btn.addEventListener("click", () => toggleLearnQuestionType(btn.dataset.learnToggle));
     });
+}
+
+function setLearnPromptMode(promptMode) {
+    if (![0, 1, 2].includes(promptMode)) return;
+    learnState.settings.promptMode = promptMode;
+    defaultLearnSettings = sanitizeLearnSettings(learnState.settings);
+    applyLearnPromptModeToCurrentQuestion();
+    saveLearnState();
+    post("saveLearnSettings", learnState.settings);
+    rerenderLearnSurface();
+}
+
+function applyLearnPromptModeToCurrentQuestion() {
+    const q = learnState.current;
+    if (!q || learnState.feedback) return;
+
+    q.promptSide = getLearnPromptSide();
+    q.answerSide = q.promptSide === "definition" ? "term" : "definition";
+    q.prompt = q.row[q.promptSide];
+    q.answer = q.row[q.answerSide];
+    q.flipped = false;
+    q.choices = q.type === "mc" ? buildLearnChoices(q.row, q.answerSide) : [];
 }
 
 function toggleLearnQuestionType(key) {

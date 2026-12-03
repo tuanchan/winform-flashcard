@@ -67,6 +67,7 @@
     };
 
     window.closeSpeakingPractice = function () {
+        window.LocalSpeechPractice?.close();
         stopRecognition();
         clearSpeakingAudio();
         document.body.classList.remove("speaking-mode");
@@ -259,7 +260,9 @@
             const expected = user
                 ? (guided ? item.text : "Nói câu trả lời tự do")
                 : item.text;
-            const transcript = item.transcript
+            const transcript = item.pronunciationResult
+                ? (item.pronunciationResult.NBest?.[0]?.Words || []).map(word => `<span class="${Number(word.PronunciationAssessment?.AccuracyScore) >= 80 ? 'speaking-word-ok' : 'speaking-word-wrong'}">${esc(word.Word)} ${Math.round(Number(word.PronunciationAssessment?.AccuracyScore) || 0)}%</span>`).join(' ')
+                : item.transcript
                 ? (guided ? buildComparisonHtml(item.text, item.transcript, item.languageCode) : esc(item.transcript))
                 : "";
             const vietnamese = showVietnamese && item.vietnamese
@@ -273,7 +276,7 @@
                     <div class="speaking-bubble">
                         <div class="speaking-message-head">
                             <span class="speaking-speaker">${user ? "User" : "AI"}</span>
-                            ${user && item.score != null ? `<span class="speaking-score">${item.score}%</span>` : ""}
+                            ${user && item.score != null ? `<span class="speaking-score">${item.score}${item.pronunciationResult ? '/100 · Pronunciada' : '%'}</span>` : ""}
                             <div class="speaking-message-actions">
                                 ${user ? `
                                     <button class="speaking-icon-btn" type="button" data-speaking-action="pronunciation" data-speaking-index="${index}"
@@ -494,6 +497,23 @@
     }
 
     function toggleRecognition(index) {
+        const selected = messages[index];
+        const language = selected?.languageCode || targetInfo().languageCode || 'en-US';
+        if (selected && window.LocalSpeechPractice && ['en', 'de', 'ja', 'zh', 'ko'].includes(language.toLowerCase().split('-')[0])) {
+            stopRecognition();
+            if (audio) { audio.pause(); audio = null; }
+            const session = audioSessionId;
+            window.LocalSpeechPractice.open(selected.text, language, result => {
+                if (session !== audioSessionId || messages[index] !== selected) return;
+                const best = result.NBest?.[0];
+                selected.transcript = best?.Display || result.DisplayText || '';
+                selected.score = Math.round(best.PronunciationAssessment.PronScore);
+                selected.pronunciationResult = result;
+                renderMessages();
+                setStatus('Đã chấm phát âm Pronunciada. Bấm micro để luyện lại.');
+            });
+            return;
+        }
         if (recordingIndex === index) {
             stopRecognition();
             return;
@@ -790,7 +810,8 @@
             renderMessages();
         } else if (msg.action === "speakingAudioBatchDone") {
             if (!data.sessionId || data.sessionId !== audioSessionId) return;
-            setStatus("Đã tạo xong giọng đọc AI. Bấm micro để bắt đầu luyện.");
+            const failed = messages.filter(item => item.role === 'ai' && item.audioStatus === 'failed').length;
+            setStatus(failed ? `Chưa tạo được giọng đọc cho ${failed} câu AI. Bấm loa để thử lại.` : "Đã tạo xong giọng đọc AI. Bấm micro để bắt đầu luyện.");
         } else if (msg.action === "speakingAudio") {
             if (data.sessionId && data.sessionId !== audioSessionId) return;
             const index = Number(data.index);

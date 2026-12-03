@@ -113,6 +113,7 @@ namespace TocflQuiz.Services
                 {
                     return await SynthesizeOnceAsync(text, voice, tempDir, token);
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (IsRetryableEdgeTtsError(ex) && attempt < 3)
                 {
                     lastError = ex;
@@ -135,14 +136,21 @@ namespace TocflQuiz.Services
         {
             var mp3Path = Path.Combine(tempDir, $"tts_{Guid.NewGuid():N}.mp3");
 
+            var pythonExe = ResolvePythonExecutable(out bool isBundled);
             var psi = new ProcessStartInfo
             {
-                FileName = ResolveEdgeTtsExecutable(),
+                FileName = pythonExe,
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 RedirectStandardError = true,
                 RedirectStandardOutput = true
             };
+
+            if (isBundled)
+            {
+                psi.ArgumentList.Add("-m");
+                psi.ArgumentList.Add("edge_tts");
+            }
 
             psi.ArgumentList.Add("--voice");
             psi.ArgumentList.Add(voice);
@@ -155,8 +163,12 @@ namespace TocflQuiz.Services
             {
                 using var p = Process.Start(psi);
                 if (p == null)
-                    throw new InvalidOperationException("Không chạy được edge-tts. Kiểm tra PATH / cài đặt.");
+                {
+                    var name = isBundled ? "python" : "edge-tts";
+                    throw new InvalidOperationException($"Không chạy được {name}. Kiểm tra PATH / cài đặt.");
+                }
 
+                using var cancellation = token.Register(() => { try { if (!p.HasExited) p.Kill(true); } catch { } });
                 var outputTask = p.StandardOutput.ReadToEndAsync();
                 var errorTask = p.StandardError.ReadToEndAsync();
 
@@ -196,18 +208,24 @@ namespace TocflQuiz.Services
             return DefaultVoice;
         }
 
-        private static string ResolveEdgeTtsExecutable()
+        private static string ResolvePythonExecutable(out bool isBundled)
         {
             var bundled = Path.Combine(
                 AppContext.BaseDirectory,
                 "Tools",
                 "EdgeTts",
-                "Scripts",
-                "edge-tts.exe");
+                "python.exe");
 
-            // Use the bundled portable runtime first so installed clients do
+            // Use the bundled portable python runtime first so installed clients do
             // not need Python or edge-tts added to their system PATH.
-            return File.Exists(bundled) ? bundled : "edge-tts";
+            if (File.Exists(bundled))
+            {
+                isBundled = true;
+                return bundled;
+            }
+
+            isBundled = false;
+            return "edge-tts";
         }
 
         private static string NormalizeText(string text)
@@ -235,11 +253,15 @@ namespace TocflQuiz.Services
 
             var raw = ex.ToString();
 
+            if (raw.Contains("WSServerHandshakeError", StringComparison.OrdinalIgnoreCase) && raw.Contains("403", StringComparison.Ordinal))
+                return "Dịch vụ Edge TTS từ chối kết nối (403). Hãy mở lại bằng run.bat để cập nhật bộ giọng đọc; nếu vẫn lỗi, kiểm tra mạng và ngày giờ Windows.";
+
             // Check if edge-tts command is not installed or not in PATH
             if (ex is System.ComponentModel.Win32Exception || 
                 raw.Contains("Win32Exception") || 
                 raw.Contains("find the file specified") || 
-                raw.Contains("Không chạy được edge-tts"))
+                raw.Contains("Không chạy được edge-tts") ||
+                raw.Contains("Không chạy được python"))
             {
                 return "Không tìm thấy công cụ edge-tts trên máy tính. Vui lòng cài đặt Python và chạy lệnh 'pip install edge-tts' để sử dụng chức năng phát âm.";
             }

@@ -65,7 +65,7 @@ namespace TocflQuiz.Services
         private bool _isSyncing;
         private int _remoteApplyDepth;
         private int _liveMutationDepth;
-        private DateTime _lastLiveMutationFinishedUtc = DateTime.MinValue;
+        private readonly SemaphoreSlim _tokenRefreshGate = new(1, 1);
         private readonly SemaphoreSlim _mutationGate = new(1, 1);
         private readonly object _deferredMutationLock = new();
         private readonly Dictionary<string, DeferredCourseMutation> _deferredCourseMutations = new(StringComparer.Ordinal);
@@ -141,6 +141,7 @@ namespace TocflQuiz.Services
         private SupabaseSyncService()
         {
             HttpClient.DefaultRequestHeaders.Add("apikey", AnonKey);
+            StartRetryLoop();
         }
 
         private static DateTime? GetTokenExpiration(string token)
@@ -172,6 +173,19 @@ namespace TocflQuiz.Services
 
         private async Task EnsureValidTokenAsync()
         {
+            await _tokenRefreshGate.WaitAsync();
+            try
+            {
+                await EnsureValidTokenCoreAsync();
+            }
+            finally
+            {
+                _tokenRefreshGate.Release();
+            }
+        }
+
+        private async Task EnsureValidTokenCoreAsync()
+        {
             var settings = SettingsService.Load();
             var auth = settings.Auth;
             if (auth == null || string.IsNullOrWhiteSpace(auth.RefreshToken))
@@ -201,6 +215,12 @@ namespace TocflQuiz.Services
                     using var doc = JsonDocument.Parse(responseJson);
                     var root = doc.RootElement;
 
+                    // Preserve writes/cursors added while the refresh request
+                    // was in flight, and never restore a signed-out account.
+                    var latestSettings = SettingsService.Load();
+                    if (latestSettings.Auth?.UserId != auth.UserId) return;
+                    settings = latestSettings;
+                    auth = settings.Auth;
                     auth.AccessToken = root.GetProperty("access_token").GetString() ?? "";
                     auth.RefreshToken = root.GetProperty("refresh_token").GetString() ?? "";
                     
@@ -343,6 +363,7 @@ namespace TocflQuiz.Services
 
                 using var responseDoc = JsonDocument.Parse(content);
                 var root = responseDoc.RootElement;
+                await PrepareAuthenticatedAccountAsync(root);
                 var settings = SettingsService.Load();
                 settings.Auth ??= new AuthAppSettings();
                 settings.Auth.AccessToken = root.TryGetProperty("access_token", out var accessToken)
@@ -459,6 +480,7 @@ namespace TocflQuiz.Services
                 using var responseDoc = JsonDocument.Parse(content);
                 var root = responseDoc.RootElement;
 
+                await PrepareAuthenticatedAccountAsync(root);
                 var settings = SettingsService.Load();
                 settings.Auth ??= new AuthAppSettings();
                 settings.Auth.AccessToken = root.GetProperty("access_token").GetString() ?? "";
@@ -497,10 +519,7 @@ namespace TocflQuiz.Services
             }
             catch { }
 
-            var settings = SettingsService.Load();
-            settings.Auth = new AuthAppSettings();
-            SettingsService.Save(settings);
-            StopRealtime();
+            await ReleaseAccountCacheAsync();
             ServerLogService.Log("Auth: Đã đăng xuất và xóa phiên làm việc.");
             AuthStateChanged?.Invoke(null);
         }
@@ -663,6 +682,7 @@ namespace TocflQuiz.Services
                     using var responseDoc = JsonDocument.Parse(content);
                     var root = responseDoc.RootElement;
 
+                    await PrepareAuthenticatedAccountAsync(root);
                     var settings = SettingsService.Load();
                     settings.Auth ??= new AuthAppSettings();
                     settings.Auth.AccessToken = root.GetProperty("access_token").GetString() ?? "";
@@ -743,246 +763,34 @@ namespace TocflQuiz.Services
 
         public async Task<SyncResult> PullRemoteDataAsync(bool mergeWithLocal)
         {
-            if (IsSyncing)
-                return new SyncResult { Error = "Đang đồng bộ..." };
-
-            IsSyncing = true;
-            ServerLogService.Log($"Sync: Bắt đầu đồng bộ (mergeWithLocal: {mergeWithLocal})...");
+            if (IsSyncing) return new SyncResult { Error = "Đang đồng bộ..." };
             var result = new SyncResult();
-            await _mutationGate.WaitAsync();
+            IsSyncing = true;
             try
             {
-                await EnsureValidTokenAsync();
-                var auth = SettingsService.Load().Auth;
-                if (auth == null || string.IsNullOrWhiteSpace(auth.UserId))
-                    throw new InvalidOperationException("Chưa đăng nhập để đồng bộ.");
-
-                var ownerId = auth.UserId;
-                LogSyncDetail(result, mergeWithLocal
-                    ? "Chế độ MERGE: giữ dữ liệu local và tải thêm dữ liệu DB."
-                    : "Chế độ THAY THẾ: dữ liệu local được thay bằng dữ liệu DB.");
-
-                // Merge preserves local changes, so upload linked local courses
-                // before combining them with the remote snapshot. A replace/pull
-                // operation is download-only by definition and must never try to
-                // upload stale local ServerIds before clearing local data.
-                if (mergeWithLocal && !_isApplyingRemoteChanges)
-                {
-                    var linkedLocalCourses = CardSetStorage.LoadAllSetsSafe()
-                        .Where(course => !string.IsNullOrWhiteSpace(course.ServerId))
-                        .ToList();
-                    foreach (var course in linkedLocalCourses)
-                        await UploadLocalCourseAsync(course);
-                    if (linkedLocalCourses.Count > 0)
-                        LogSyncDetail(result, $"Đã đẩy tiến độ local của {linkedLocalCourses.Count} học phần lên server trước khi tải dữ liệu.");
-                }
-
-                // Download everything successfully before touching local storage.
-                var remoteTopics = (await FetchAllRowsAsync($"/rest/v1/topics?owner_id=eq.{ownerId}", "chủ đề", result))
-                    .Where(row => !IsRemoteDeleted(row)).ToList();
-                
-                var allCoursesFetched = await FetchAllRowsAsync($"/rest/v1/courses?owner_id=eq.{ownerId}", "học phần", result);
-                var activeCourses = allCoursesFetched.Where(row => !IsRemoteDeleted(row)).ToList();
-                var softDeletedCoursesCount = allCoursesFetched.Count - activeCourses.Count;
-                var remoteCourses = activeCourses;
-
-                var allCardsFetched = await FetchAllRowsAsync($"/rest/v1/cards?owner_id=eq.{ownerId}", "thẻ", result);
-                var activeCards = allCardsFetched.Where(row => !IsRemoteDeleted(row)).ToList();
-                var softDeletedCardsCount = allCardsFetched.Count - activeCards.Count;
-                var remoteCards = activeCards;
-
-                var remoteReviews = await FetchAllRowsAsync(
-                    $"/rest/v1/review_states?owner_id=eq.{ownerId}", "tiến độ ôn tập", result);
-
-                ServerLogService.Log($"Sync: Thống kê máy chủ: học phần: {activeCourses.Count} hoạt động, {softDeletedCoursesCount} đã xóa tạm; thẻ: {activeCards.Count} hoạt động, {softDeletedCardsCount} đã xóa tạm.");
-
-                var activeCourseIds = new HashSet<string>(
-                    activeCourses.Select(r => GetStringValue(r.TryGetValue("id", out var id) ? id : null)).Where(id => !string.IsNullOrEmpty(id))!,
-                    StringComparer.OrdinalIgnoreCase);
-
-                var cardsWithValidCourses = activeCards.Where(card => {
-                    var cid = GetStringValue(card.TryGetValue("course_id", out var courseObj) ? courseObj : null);
-                    return !string.IsNullOrEmpty(cid) && activeCourseIds.Contains(cid);
-                }).ToList();
-
-                var cardsWithInvalidCoursesCount = activeCards.Count - cardsWithValidCourses.Count;
-                if (cardsWithInvalidCoursesCount > 0)
-                {
-                    ServerLogService.Log($"Sync: Phát hiện {cardsWithInvalidCoursesCount} thẻ hoạt động trên máy chủ thuộc học phần không hoạt động hoặc đã bị xóa. Những thẻ này sẽ không được tải về local.");
-                }
-
-                result.RemoteTopics = remoteTopics.Count;
-                result.RemoteCourses = remoteCourses.Count;
-                result.RemoteCards = remoteCards.Count;
-                result.RemoteReviewStates = remoteReviews.Count;
-
-                Interlocked.Increment(ref _remoteApplyDepth);
-                try
-                {
-                    if (!mergeWithLocal)
-                        CardSetStorage.ClearActiveDataset();
-
-                    var localTopics = TopicStorage.LoadAllTopics();
-                    if (mergeWithLocal)
-                    {
-                        var remoteTopicIds = new HashSet<string>(
-                            remoteTopics
-                                .Select(row => GetStringValue(row.TryGetValue("id", out var idObj) ? idObj : null))
-                                .Where(id => !string.IsNullOrWhiteSpace(id)),
-                            StringComparer.OrdinalIgnoreCase);
-                        localTopics.RemoveAll(topic =>
-                            !string.IsNullOrWhiteSpace(topic.ServerId) &&
-                            !remoteTopicIds.Contains(topic.ServerId));
-                    }
-
-                    foreach (var row in remoteTopics)
-                    {
-                        var serverId = GetStringValue(row.TryGetValue("id", out var idObj) ? idObj : null);
-                        var title = GetStringValue(row.TryGetValue("name", out var nameObj) ? nameObj : null);
-                        var topic = localTopics.FirstOrDefault(item =>
-                            string.Equals(item.ServerId, serverId, StringComparison.OrdinalIgnoreCase));
-                        if (topic == null)
-                        {
-                            topic = new Topic { Id = BuildSyncedLocalId("topic", serverId), ServerId = serverId };
-                            localTopics.Add(topic);
-                            result.AddedTopics++;
-                        }
-                        topic.Title = string.IsNullOrWhiteSpace(title) ? "Untitled" : title;
-                        topic.CreatedAt = ParseRemoteDate(row, "updated_at");
-                    }
-                    TopicStorage.SaveAllTopics(localTopics);
-
-                    var topicIdByServerId = localTopics
-                        .Where(topic => !string.IsNullOrWhiteSpace(topic.ServerId))
-                        .GroupBy(topic => topic.ServerId!, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.OrdinalIgnoreCase);
-
-                    var localCourses = CardSetStorage.LoadAllSetsSafe().ToList();
-                    if (mergeWithLocal)
-                    {
-                        var remoteCourseIds = new HashSet<string>(
-                            remoteCourses
-                                .Select(row => GetStringValue(row.TryGetValue("id", out var idObj) ? idObj : null))
-                                .Where(id => !string.IsNullOrWhiteSpace(id)),
-                            StringComparer.OrdinalIgnoreCase);
-                        foreach (var deletedCourse in localCourses.Where(course =>
-                                     !string.IsNullOrWhiteSpace(course.ServerId) &&
-                                     !remoteCourseIds.Contains(course.ServerId)).ToList())
-                        {
-                            CardSetStorage.DeleteSetById(deletedCourse.Id ?? deletedCourse.FolderName);
-                        }
-                        localCourses = CardSetStorage.LoadAllSetsSafe().ToList();
-                    }
-                    var remoteTitles = new HashSet<string>(
-                        remoteCourses.Select(row => GetStringValue(row.TryGetValue("title", out var titleObj) ? titleObj : null).Trim())
-                            .Where(title => !string.IsNullOrWhiteSpace(title)),
-                        StringComparer.OrdinalIgnoreCase);
-
-                    if (mergeWithLocal)
-                    {
-                        foreach (var local in localCourses.Where(course => string.IsNullOrWhiteSpace(course.ServerId)))
-                        {
-                            local.SyncOrigin = "local";
-                            local.HasLocalNameConflict = remoteTitles.Contains((local.Title ?? "").Trim());
-                            CardSetStorage.SaveSetJson(local);
-                        }
-                    }
-
-                    var reviewsByCardId = remoteReviews
-                        .Select(row => new
-                        {
-                            Id = GetStringValue(row.TryGetValue("card_id", out var cardObj) ? cardObj : null),
-                            Row = row
-                        })
-                        .Where(item => !string.IsNullOrWhiteSpace(item.Id))
-                        .GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.Last().Row, StringComparer.OrdinalIgnoreCase);
-
-                    var cardsByCourseId = remoteCards
-                        .GroupBy(row => GetStringValue(row.TryGetValue("course_id", out var courseObj) ? courseObj : null),
-                            StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
-
-                    foreach (var row in remoteCourses)
-                    {
-                        var serverId = GetStringValue(row.TryGetValue("id", out var idObj) ? idObj : null);
-                        if (string.IsNullOrWhiteSpace(serverId))
-                            continue;
-
-                        var course = localCourses.FirstOrDefault(item =>
-                            string.Equals(item.ServerId, serverId, StringComparison.OrdinalIgnoreCase));
-                        var isNew = course == null;
-                        course ??= new CardSet { Id = BuildSyncedLocalId("set", serverId), ServerId = serverId };
-
-                        course.ServerId = serverId;
-                        course.Title = GetStringValue(row.TryGetValue("title", out var titleObj) ? titleObj : null);
-                        if (string.IsNullOrWhiteSpace(course.Title)) course.Title = "Untitled";
-                        course.Description = GetStringValue(row.TryGetValue("description", out var descObj) ? descObj : null);
-                        course.Language = GetStringValue(row.TryGetValue("language_name", out var languageObj) ? languageObj : null);
-                        course.LanguageCode = GetStringValue(row.TryGetValue("language_code", out var codeObj) ? codeObj : null);
-                        course.CreatedAt = ParseRemoteDate(row, "updated_at");
-                        course.SyncOrigin = "remote";
-                        course.HasLocalNameConflict = false;
-
-                        var topicServerId = GetStringValue(row.TryGetValue("topic_id", out var topicObj) ? topicObj : null);
-                        course.TopicId = !string.IsNullOrWhiteSpace(topicServerId) && topicIdByServerId.TryGetValue(topicServerId, out var localTopicId)
-                            ? localTopicId
-                            : null;
-
-                        cardsByCourseId.TryGetValue(serverId, out var courseCards);
-                        course.Items = (courseCards ?? new List<Dictionary<string, object>>())
-                            .Select(card => BuildLocalCard(card, reviewsByCardId))
-                            .ToList();
-                        course.VocabCount = course.Items.Count;
-                        CardSetStorage.SaveSetJson(course);
-
-                        if (isNew)
-                        {
-                            localCourses.Add(course);
-                            result.AddedCourses++;
-                            result.AddedCards += course.Items.Count;
-                        }
-                        else
-                        {
-                            result.UpdatedCourses++;
-                            result.UpdatedCards += course.Items.Count;
-                        }
-
-                        LogSyncDetail(result, $"• {course.Title}: {course.Items.Count} thẻ từ DB.");
-                    }
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref _remoteApplyDepth);
-                }
-
-                var finalTopics = TopicStorage.LoadAllTopics();
-                var finalCourses = CardSetStorage.LoadAllSetsSafe();
-                result.LocalTopics = finalTopics.Count;
-                result.LocalCourses = finalCourses.Count;
-                result.LocalCards = finalCourses.Sum(course => CardSetStorage.LoadVocabularyItems(course).Count);
-                LogSyncDetail(result, $"Hoàn tất: local có {result.LocalTopics} chủ đề, {result.LocalCourses} học phần, {result.LocalCards} thẻ.");
-                ServerLogService.Log("Sync: Đồng bộ dữ liệu hoàn tất thành công.");
+                var beforeCourses = CardSetStorage.LoadAllSetsSafe();
+                var beforeCourseIds = beforeCourses.Select(course => course.ServerId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var beforeCardIds = beforeCourses.SelectMany(course => CardSetStorage.LoadVocabularyItems(course)).Select(card => card.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // Use the same bounded, owner-scoped row download as automatic
+                // catch-up. Never clear the dataset or discard pending uploads.
+                await PullAccountChangesCoreAsync(CancellationToken.None, true, result);
+                var courses = CardSetStorage.LoadAllSetsSafe();
+                result.LocalTopics = TopicStorage.LoadAllTopics().Count;
+                result.LocalCourses = courses.Count;
+                result.LocalCards = courses.Sum(course => CardSetStorage.LoadVocabularyItems(course).Count);
+                result.AddedCourses = courses.Count(course => !beforeCourseIds.Contains(course.ServerId));
+                result.AddedCards = courses.SelectMany(course => CardSetStorage.LoadVocabularyItems(course)).Count(card => !beforeCardIds.Contains(card.Id));
+                result.UpdatedCourses = Math.Max(0, result.PulledCourses - result.AddedCourses);
+                result.UpdatedCards = Math.Max(0, result.PulledCards - result.AddedCards);
+                LogSyncDetail(result, $"Đã áp dụng {result.Pulled} dòng server; giữ nguyên các thay đổi local chưa gửi.");
+                RemoteDataChanged?.Invoke();
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                result.Error = ex.Message;
-                LogSyncDetail(result, $"LỖI: {ex.Message}");
+                result.Error = error.Message;
+                LogSyncDetail(result, error.Message);
             }
-            finally
-            {
-                IsSyncing = false;
-                _mutationGate.Release();
-                try
-                {
-                    var logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sync_log.txt");
-                    File.WriteAllText(logPath,
-                        $"--- {(mergeWithLocal ? "MERGE" : "PULL REPLACE")} {DateTime.Now:O} ---{Environment.NewLine}" +
-                        result.DetailedLog);
-                }
-                catch { }
-            }
-
+            finally { IsSyncing = false; }
             return result;
         }
 
@@ -1002,7 +810,14 @@ namespace TocflQuiz.Services
             {
                 Term = GetStringValue(row.TryGetValue("term", out var termObj) ? termObj : null),
                 Definition = GetStringValue(row.TryGetValue("definition", out var definitionObj) ? definitionObj : null),
-                Pinyin = GetStringValue(row.TryGetValue("pronunciation", out var pinyinObj) ? pinyinObj : null)
+                Pinyin = GetStringValue(row.TryGetValue("pronunciation", out var pinyinObj) ? pinyinObj : null),
+                IsStarred = row.TryGetValue("is_favorite", out var favoriteObj) &&
+                            string.Equals(GetStringValue(favoriteObj), "true", StringComparison.OrdinalIgnoreCase),
+                IsHidden = row.TryGetValue("is_hidden", out var hiddenObj) && string.Equals(GetStringValue(hiddenObj), "true", StringComparison.OrdinalIgnoreCase),
+                Position = GetIntValue(row.TryGetValue("position", out var positionObj) ? positionObj : null) ?? 0,
+                Revision = GetIntValue(row.TryGetValue("revision", out var revisionObj) ? revisionObj : null) ?? 0,
+                LastDeviceId = GetStringValue(row.TryGetValue("last_device_id", out var deviceObj) ? deviceObj : null),
+                LastMutationId = GetStringValue(row.TryGetValue("last_mutation_id", out var mutationObj) ? mutationObj : null)
             };
             if (string.IsNullOrWhiteSpace(card.Pinyin)) card.Pinyin = null;
 
@@ -1013,30 +828,26 @@ namespace TocflQuiz.Services
                 card.SrsLevel = GetIntValue(review.TryGetValue("level", out var levelObj) ? levelObj : null) ?? 0;
                 card.SrsReviewCount = GetIntValue(review.TryGetValue("repetition_count", out var countObj) ? countObj : null) ?? 0;
                 card.SrsLapseCount = GetIntValue(review.TryGetValue("wrong_count", out var wrongObj) ? wrongObj : null) ?? 0;
+                card.SrsCorrectCount = GetIntValue(review.TryGetValue("correct_count", out var correctObj) ? correctObj : null) ?? 0;
+                card.SrsIntervalDays = GetIntValue(review.TryGetValue("interval_days", out var intervalObj) ? intervalObj : null) ?? 0;
+                if (double.TryParse(GetStringValue(review.TryGetValue("ease_factor", out var easeObj) ? easeObj : null),
+                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ease))
+                    card.SrsEaseFactor = ease;
+                card.SrsRevision = GetIntValue(review.TryGetValue("revision", out var reviewRevision) ? reviewRevision : null) ?? 0;
+                card.SrsLastDeviceId = GetStringValue(review.TryGetValue("last_device_id", out var reviewDevice) ? reviewDevice : null);
+                card.SrsLastMutationId = GetStringValue(review.TryGetValue("last_mutation_id", out var reviewMutation) ? reviewMutation : null);
                 var due = GetStringValue(review.TryGetValue("next_review_at", out var dueObj) ? dueObj : null);
                 var reviewed = GetStringValue(review.TryGetValue("last_reviewed_at", out var reviewedObj) ? reviewedObj : null);
                 card.SrsDueDate = DateTime.TryParse(due, out var dueDate) ? dueDate.ToString("O") : null;
                 card.SrsLastReviewedAt = DateTime.TryParse(reviewed, out var reviewedDate) ? reviewedDate.ToString("O") : null;
             }
+            card.LastSyncedHash = CardHash(card);
             return card;
         }
 
         public void NotifyLocalSetSaved(CardSet set)
         {
-            if (set == null || !IsLoggedIn || IsApplyingRemote)
-                return;
-
-            lock (_deferredMutationLock)
-            {
-                if (_deferredCourseMutations.TryGetValue(GetCourseMutationKey(set), out var deferred))
-                {
-                    deferred.Course = set;
-                    deferred.HasChanges = true;
-                    return;
-                }
-            }
-
-            _ = RunMutationAsync(() => UploadLocalCourseAsync(set));
+            NotifyLocalCourseAndCardsSaved(set);
         }
 
         /// <summary>
@@ -1088,7 +899,10 @@ namespace TocflQuiz.Services
             }
 
             if (courseToUpload != null)
-                _ = RunMutationAsync(() => UploadLocalCourseAsync(courseToUpload));
+            {
+                NotifyLocalCourseAndCardsSaved(courseToUpload);
+                _ = ProcessPendingSyncV2MutationsAsync();
+            }
         }
 
         /// <summary>
@@ -1114,23 +928,23 @@ namespace TocflQuiz.Services
 
         public void NotifyLocalSetDeleted(CardSet set)
         {
-            if (set == null || !IsLoggedIn || IsApplyingRemote || string.IsNullOrWhiteSpace(set.ServerId))
+            if (set == null || !IsLoggedIn || IsApplyingRemote)
                 return;
-            _ = RunMutationAsync(() => SoftDeleteRemoteAsync("courses", set.ServerId!));
+            EnqueueSyncV2Mutation(BuildCourseMutation(set, "delete"));
         }
 
         public void NotifyLocalTopicSaved(Topic topic)
         {
             if (topic == null || !IsLoggedIn || IsApplyingRemote)
                 return;
-            _ = RunMutationAsync(() => UploadLocalTopicAsync(topic));
+            EnqueueSyncV2Mutation(BuildTopicMutation(topic));
         }
 
         public void NotifyLocalTopicDeleted(Topic topic)
         {
-            if (topic == null || !IsLoggedIn || IsApplyingRemote || string.IsNullOrWhiteSpace(topic.ServerId))
+            if (topic == null || !IsLoggedIn || IsApplyingRemote)
                 return;
-            _ = RunMutationAsync(() => SoftDeleteRemoteAsync("topics", topic.ServerId!));
+            EnqueueSyncV2Mutation(BuildTopicMutation(topic, "delete"));
         }
 
         private async Task RunMutationAsync(Func<Task> mutation)
@@ -1159,7 +973,6 @@ namespace TocflQuiz.Services
                 if (mutationStarted)
                 {
                     Interlocked.Decrement(ref _liveMutationDepth);
-                    _lastLiveMutationFinishedUtc = DateTime.UtcNow;
                 }
                 _mutationGate.Release();
             }
@@ -1170,29 +983,39 @@ namespace TocflQuiz.Services
             var auth = SettingsService.Load().Auth;
             if (auth == null || string.IsNullOrWhiteSpace(auth.UserId)) return;
 
-            var payload = new Dictionary<string, object?>
+            AddPendingTopicSync(topic.Id);
+            try
             {
-                ["owner_id"] = auth.UserId,
-                ["name"] = topic.Title,
-                ["updated_at"] = DateTime.UtcNow.ToString("O"),
-                ["deleted_at"] = null
-            };
-            if (!string.IsNullOrWhiteSpace(topic.ServerId)) payload["id"] = topic.ServerId;
+                var payload = new Dictionary<string, object?>
+                {
+                    ["owner_id"] = auth.UserId,
+                    ["name"] = topic.Title,
+                    ["updated_at"] = DateTime.UtcNow.ToString("O"),
+                    ["deleted_at"] = null
+                };
+                if (!string.IsNullOrWhiteSpace(topic.ServerId)) payload["id"] = topic.ServerId;
 
-            using var response = await SendRequestAsync(HttpMethod.Post, "/rest/v1/topics",
-                JsonSerializer.Serialize(new[] { payload }), "resolution=merge-duplicates,return=representation");
-            var content = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode) throw new Exception($"Không cập nhật được chủ đề: {content}");
+                using var response = await SendRequestAsync(HttpMethod.Post, "/rest/v1/topics",
+                    JsonSerializer.Serialize(new[] { payload }), "resolution=merge-duplicates,return=representation");
+                var content = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode) throw new Exception($"Không cập nhật được chủ đề: {content}");
 
-            var returned = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(content) ?? new();
-            var serverId = returned.Select(row => GetStringValue(row.TryGetValue("id", out var id) ? id : null))
-                .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
-            if (!string.IsNullOrWhiteSpace(serverId) && !string.Equals(topic.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                var returned = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(content) ?? new();
+                var serverId = returned.Select(row => GetStringValue(row.TryGetValue("id", out var id) ? id : null))
+                    .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+                if (!string.IsNullOrWhiteSpace(serverId) && !string.Equals(topic.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                {
+                    topic.ServerId = serverId;
+                    Interlocked.Increment(ref _remoteApplyDepth);
+                    try { TopicStorage.SaveTopic(topic); }
+                    finally { Interlocked.Decrement(ref _remoteApplyDepth); }
+                }
+
+                RemovePendingTopicSync(topic.Id);
+            }
+            catch
             {
-                topic.ServerId = serverId;
-                Interlocked.Increment(ref _remoteApplyDepth);
-                try { TopicStorage.SaveTopic(topic); }
-                finally { Interlocked.Decrement(ref _remoteApplyDepth); }
+                throw;
             }
         }
 
@@ -1201,6 +1024,8 @@ namespace TocflQuiz.Services
             var auth = SettingsService.Load().Auth;
             if (auth == null || string.IsNullOrWhiteSpace(auth.UserId)) return;
             var ownerId = auth.UserId;
+
+            AddPendingCourseSync(course.Id);
 
             string? topicServerId = null;
             if (!string.IsNullOrWhiteSpace(course.TopicId))
@@ -1501,17 +1326,8 @@ namespace TocflQuiz.Services
                 finally { Interlocked.Decrement(ref _remoteApplyDepth); }
             }
 
-            // Deleted cards are those remaining in remoteCardsById
-            var removedIds = remoteCardsById.Keys.ToList();
-            if (removedIds.Count > 0)
-            {
-                var idFilter = string.Join(",", removedIds);
-                using var deleteCardsResponse = await SendRequestAsync(HttpMethod.Patch,
-                    $"/rest/v1/cards?owner_id=eq.{ownerId}&id=in.({idFilter})",
-                    JsonSerializer.Serialize(new { deleted_at = DateTime.UtcNow.ToString("O") }));
-                if (!deleteCardsResponse.IsSuccessStatusCode)
-                    throw new Exception("Không đánh dấu xóa được thẻ trên server.");
-            }
+            // A remote row missing from this local snapshot is not a delete.
+            // Only an explicit queued tombstone is allowed to remove a card.
 
             var remoteReviews = await FetchAllRowsAsync(
                 $"/rest/v1/review_states?owner_id=eq.{ownerId}", "SRS", fetchResult);
@@ -1585,7 +1401,8 @@ namespace TocflQuiz.Services
                 }
             }
 
-            await DeleteRemoteReviewStatesAsync(ownerId, reviewIdsToDelete);
+            // Missing local SRS state is not an implicit server delete. A reset
+            // must enqueue its own review_states tombstone mutation.
             var reviewsPayload = reviewsByRemoteCardId.Values.ToList();
             if (reviewsPayload.Count > 0)
             {
@@ -1637,11 +1454,25 @@ namespace TocflQuiz.Services
         {
             var auth = SettingsService.Load().Auth;
             if (auth == null || string.IsNullOrWhiteSpace(auth.UserId)) return;
-            using var response = await SendRequestAsync(HttpMethod.Patch,
-                $"/rest/v1/{table}?owner_id=eq.{auth.UserId}&id=eq.{serverId}",
-                JsonSerializer.Serialize(new { deleted_at = DateTime.UtcNow.ToString("O"), updated_at = DateTime.UtcNow.ToString("O") }));
-            if (!response.IsSuccessStatusCode)
-                throw new Exception($"Không xóa được dữ liệu khỏi {table} trên server.");
+
+            if (table == "courses") AddPendingDeleteCourseSync(serverId);
+            else if (table == "topics") AddPendingDeleteTopicSync(serverId);
+
+            try
+            {
+                using var response = await SendRequestAsync(HttpMethod.Patch,
+                    $"/rest/v1/{table}?owner_id=eq.{auth.UserId}&id=eq.{serverId}",
+                    JsonSerializer.Serialize(new { deleted_at = DateTime.UtcNow.ToString("O"), updated_at = DateTime.UtcNow.ToString("O") }));
+                if (!response.IsSuccessStatusCode)
+                    throw new Exception($"Không xóa được dữ liệu khỏi {table} trên server.");
+
+                if (table == "courses") RemovePendingDeleteCourseSync(serverId);
+                else if (table == "topics") RemovePendingDeleteTopicSync(serverId);
+            }
+            catch
+            {
+                throw;
+            }
         }
 
         public async Task<SyncResult> SyncAllAsync()
@@ -2360,7 +2191,8 @@ namespace TocflQuiz.Services
                 }
                 else
                 {
-                    Debug.WriteLine($"Failed to push cards: {pushResponse.ReasonPhrase}");
+                    var pushContent = await pushResponse.Content.ReadAsStringAsync();
+                    throw new Exception($"Không đẩy được thẻ lên server: {pushContent}");
                 }
             }
 
@@ -2371,9 +2203,12 @@ namespace TocflQuiz.Services
                 var pushResponse = await SendRequestAsync(HttpMethod.Post, "/rest/v1/review_states", reviewsJson, "resolution=merge-duplicates");
                 if (!pushResponse.IsSuccessStatusCode)
                 {
-                    Debug.WriteLine($"Failed to push reviews: {pushResponse.ReasonPhrase}");
+                    var pushContent = await pushResponse.Content.ReadAsStringAsync();
+                    throw new Exception($"Không đẩy được tiến trình ôn tập lên server: {pushContent}");
                 }
             }
+
+            RemovePendingCourseSync(course.Id);
         }
 
         private static string GetStringValue(object? obj)

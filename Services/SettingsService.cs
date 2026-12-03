@@ -63,7 +63,18 @@ namespace TocflQuiz.Services
                 new JsonSerializerOptions { WriteIndented = true }
             );
 
-            File.WriteAllText(SettingsPath, json);
+            // Credentials, account checkpoints and pending writes share this
+            // file. A crash must leave either the old or the new complete file.
+            var temporaryPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporaryPath, json, new System.Text.UTF8Encoding(false));
+                File.Move(temporaryPath, SettingsPath, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
         }
 
         public static GeminiAppSettings GetGeminiSettings()
@@ -130,6 +141,16 @@ namespace TocflQuiz.Services
                 settings.Gemini.Model = DefaultGeminiModel;
 
             settings.QuizPreferences ??= new Dictionary<string, QuizPreference>();
+
+            if (settings.Auth != null)
+            {
+                settings.Auth.PendingSyncCourseIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                settings.Auth.PendingSyncTopicIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                settings.Auth.PendingDeleteCourseServerIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                settings.Auth.PendingDeleteTopicServerIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                settings.Auth.PendingMutations ??= new List<SyncMutation>();
+                settings.Auth.DeadLetterMutations ??= new List<SyncMutation>();
+            }
         }
 
         public static string BuildQuizPreferenceKey(string? setId, string? folderName, string? title)

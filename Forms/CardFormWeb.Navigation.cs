@@ -13,6 +13,7 @@ namespace TocflQuiz.Forms
             CloseWinHostViewsKeepToast();
             ReloadAndSendCourses();
             SendDashboardStatsToWeb();
+            SendSrsManagerDataToWeb();
             RefreshSelectedCourseCoverIfNeeded();
 
             _webView.BringToFront();

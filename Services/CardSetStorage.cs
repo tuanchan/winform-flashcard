@@ -24,6 +24,7 @@ namespace TocflQuiz.Services
         };
 
         private static string? _configuredDatasetRoot;
+        internal static bool AccountScoped { get; set; }
 
         private static readonly CardSetNameNormalizer NameNormalizer = new();
         private static readonly CardSetPathResolver PathResolver = new(NameNormalizer);
@@ -77,10 +78,11 @@ namespace TocflQuiz.Services
             var existing = LoadAllSetsSafe().FirstOrDefault(set =>
                 string.Equals(set.Id, setId, System.StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(set.FolderName, setId, System.StringComparison.OrdinalIgnoreCase));
-            var deleted = Repository.DeleteSetById(setId);
-            if (deleted && existing != null)
+            // Persist the explicit tombstone before the local folder can
+            // disappear. The mutation keeps the captured server ID/revision.
+            if (existing != null)
                 SupabaseSyncService.Instance.NotifyLocalSetDeleted(existing);
-            return deleted;
+            return Repository.DeleteSetById(setId);
         }
 
         public static bool UpdateSetMetadata(

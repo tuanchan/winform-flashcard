@@ -89,6 +89,7 @@ window.openAppSettings = function () {
 };
 
 window.closeAppSettings = function () {
+    invalidateGeminiModels();
     const overlay = document.getElementById("appSettingsOverlay");
     if (overlay) overlay.classList.remove("show");
 };
@@ -411,13 +412,122 @@ window.updateAuthDisplay = function (info) {
     }
 };
 
+let geminiModelRequestId = '';
+
+function resetGeminiModelOptions(value) {
+    const select = document.getElementById('geminiModel');
+    if (!select) return;
+    const current = String(value || 'gemini-2.0-flash-lite').replace(/^models\//, '');
+    select.replaceChildren(new Option(current, current));
+    select.value = current;
+    select.disabled = false;
+}
+
+function invalidateGeminiModels() {
+    cancelGeminiModelTest();
+    geminiModelRequestId = '';
+    const button = document.getElementById('loadGeminiModels');
+    if (button) { button.disabled = false; button.textContent = 'TẢI MODEL'; }
+    document.getElementById('geminiModel')?.removeAttribute('aria-busy');
+}
+
+window.loadGeminiModels = function () {
+    window.testGeminiModels();
+};
+
+window.applyGeminiModels = function (result) {
+    if (!result || !geminiModelRequestId || result.requestId !== geminiModelRequestId) return;
+    invalidateGeminiModels();
+    const status = document.getElementById('geminiModelsStatus');
+    if (result.error) { status.textContent = result.error; return; }
+    const select = document.getElementById('geminiModel');
+    const selected = select.value;
+    const models = [...new Set(result.models || [])];
+    if (!models.length) { status.textContent = 'Key này không trả về model hỗ trợ tạo nội dung.'; return; }
+    select.replaceChildren(...models.map(model => new Option(model, model)));
+    if (!models.includes(selected)) select.prepend(new Option(`${selected} (đang lưu · ngoài danh sách)`, selected));
+    select.value = selected;
+    status.textContent = `Đã tải ${models.length} model hỗ trợ tạo nội dung.${models.includes(selected) ? '' : ' Chọn một model trong danh sách mới.'}`;
+};
+
+let geminiTestRequestId = '';
+let geminiTestResults = new Map();
+let geminiTestProgress = '';
+let geminiTestPreferredModel = '';
+
+function cancelGeminiModelTest() {
+    if (geminiTestRequestId) sendToBackend('cancelGeminiModelTest', {});
+    geminiTestRequestId = '';
+    const button = document.getElementById('testGeminiModels');
+    if (button) button.textContent = 'TEST MODEL';
+}
+
+window.testGeminiModels = function () {
+    const status = document.getElementById('geminiModelTestStatus');
+    if (geminiTestRequestId) { cancelGeminiModelTest(); status.textContent = 'Đã dừng kiểm tra.'; return; }
+    const key = document.getElementById('geminiApiKey')?.value.trim() || '';
+    if (!key) { status.textContent = 'Nhập API key trước khi test.'; return; }
+    invalidateGeminiModels();
+    geminiTestResults = new Map();
+    geminiTestProgress = '';
+    geminiTestPreferredModel = document.getElementById('geminiModel').value;
+    document.getElementById('geminiModelsStatus').textContent = 'Tự tải và lọc model hỗ trợ JSON; model lỗi sẽ không xuất hiện trong danh sách.';
+    const select = document.getElementById('geminiModel');
+    select.replaceChildren(new Option('Đang tìm model dùng được…', ''));
+    select.disabled = true;
+    geminiTestRequestId = crypto.randomUUID();
+    document.getElementById('testGeminiModels').textContent = 'DỪNG TEST';
+    status.textContent = 'Đang tải danh sách để kiểm tra…';
+    sendToBackend('testGeminiModels', {requestId:geminiTestRequestId, apiKey:key, selected:geminiTestPreferredModel});
+};
+
+window.applyGeminiModelTest = function (result) {
+    if (!geminiTestRequestId || result.requestId !== geminiTestRequestId) return;
+    const select = document.getElementById('geminiModel');
+    if (result.model) {
+        geminiTestResults.set(result.model, result.status);
+        if (result.status === 'OK') {
+            if (!Array.from(select.options).some(item => item.value === result.model)) {
+                Array.from(select.options).filter(item => !item.value).forEach(item => item.remove());
+                select.append(new Option(result.model, result.model));
+            }
+            select.disabled = false;
+            if (result.model === geminiTestPreferredModel) select.value = result.model;
+        }
+        geminiTestProgress = `${result.completed}/${result.total}`;
+    }
+    const passed = [...geminiTestResults.values()].filter(value => value === 'OK').length;
+    document.getElementById('geminiModelTestStatus').textContent = result.error || `${result.done ? 'Đã kiểm tra' : 'Đang kiểm tra'} ${geminiTestProgress} · ${passed} model dùng được${!result.done && result.status === 'Đang thử…' ? ` · ${result.model}` : ''}. Chỉ hiện model đã trả lời JSON thành công.`;
+    if (result.done) {
+        geminiTestRequestId = '';
+        document.getElementById('testGeminiModels').textContent = 'TEST MODEL';
+        if (!passed) {
+            select.replaceChildren(new Option('Chưa tìm thấy model dùng được', ''));
+            select.disabled = true;
+        }
+        const selected = select.value;
+        const options = Array.from(select.options).sort((a,b) => Number(geminiTestResults.get(b.value) === 'OK') - Number(geminiTestResults.get(a.value) === 'OK'));
+        select.replaceChildren(...options); select.value = selected;
+    }
+};
+
 window.applyGeminiSettings = function (settings) {
     const apiKey = document.getElementById("geminiApiKey");
     const model = document.getElementById("geminiModel");
     const pixabayApiKey = document.getElementById("pixabayApiKey");
 
     if (apiKey) apiKey.value = settings && settings.apiKey ? settings.apiKey : "";
-    if (model) model.value = settings && settings.model ? settings.model : "gemini-2.0-flash-lite";
+    invalidateGeminiModels();
+    if (model) resetGeminiModelOptions(settings && settings.model);
+    const status = document.getElementById('geminiModelsStatus');
+    if (status) status.textContent = '';
+    if (apiKey) apiKey.oninput = () => {
+        invalidateGeminiModels();
+        geminiTestResults.clear();
+        document.getElementById('geminiModelTestStatus').textContent = '';
+        resetGeminiModelOptions(model?.value);
+        if (status) status.textContent = 'API key đã thay đổi. Bấm TẢI MODEL để cập nhật danh sách.';
+    };
     if (pixabayApiKey) pixabayApiKey.value = settings && settings.pixabayApiKey ? settings.pixabayApiKey : "";
 };
 
@@ -425,6 +535,11 @@ window.saveAppSettings = function () {
     const apiKey = document.getElementById("geminiApiKey");
     const model = document.getElementById("geminiModel");
     const pixabayApiKey = document.getElementById("pixabayApiKey");
+
+    if (model && !model.value) {
+        showToast('Chưa có model dùng được. Hãy chờ kiểm tra hoặc tải lại.');
+        return;
+    }
 
     sendToBackend("saveGeminiSettings", {
         apiKey: apiKey ? apiKey.value : "",
@@ -514,6 +629,9 @@ let writingDictationAudio = null;
 let writingDictationAudioKey = "";
 let writingDictationLoading = false;
 let writingClozeItems = [];
+let writingLibraryItems = [];
+let writingLibrarySelectedId = "";
+const writingLibraryExpandedGroups = new Set();
 
 const writingDifficultyOptions = {
     basic: {
@@ -550,6 +668,9 @@ function setupWritingPractice() {
     const btnGrade = document.getElementById("btnWritingGrade");
     const btnClear = document.getElementById("btnWritingClear");
     const btnDictationPlay = document.getElementById("btnWritingDictationPlay");
+    const btnLibrary = document.getElementById("btnWritingLibrary");
+    const btnLibraryClose = document.getElementById("btnWritingLibraryClose");
+    const btnSaveLocal = document.getElementById("btnWritingSaveLocal");
     const practiceTranslate = document.getElementById("writingPracticeTranslate");
     const practiceDictation = document.getElementById("writingPracticeDictation");
     const practiceCloze = document.getElementById("writingPracticeCloze");
@@ -577,6 +698,9 @@ function setupWritingPractice() {
     if (btnGrade) btnGrade.addEventListener("click", gradeWritingPractice);
     if (btnClear) btnClear.addEventListener("click", clearWritingAnswer);
     if (btnDictationPlay) btnDictationPlay.addEventListener("click", playWritingDictation);
+    if (btnLibrary) btnLibrary.addEventListener("click", toggleWritingLibrary);
+    if (btnLibraryClose) btnLibraryClose.addEventListener("click", () => setWritingLibraryOpen(false));
+    if (btnSaveLocal) btnSaveLocal.addEventListener("click", saveWritingLocally);
     if (practiceTranslate) practiceTranslate.addEventListener("click", () => setWritingPracticeMode("translate"));
     if (practiceDictation) practiceDictation.addEventListener("click", () => setWritingPracticeMode("dictation"));
     if (practiceCloze) practiceCloze.addEventListener("click", () => setWritingPracticeMode("cloze"));
@@ -699,6 +823,7 @@ window.openWritingPractice = function () {
     }
 
     sendToBackend("getWritingOptions");
+    sendToBackend("getLocalWritingLibrary");
     renderWritingCourses(selectedSet?.id || "");
     updateWritingAnswerLabel();
 
@@ -710,8 +835,138 @@ window.openWritingPractice = function () {
     }, 40);
 };
 
+function toggleWritingLibrary() {
+    const open = !document.querySelector(".writing-modal")?.classList.contains("library-open");
+    setWritingLibraryOpen(open);
+    if (open) sendToBackend("getLocalWritingLibrary");
+}
+
+function setWritingLibraryOpen(open) {
+    const modal = document.querySelector(".writing-modal");
+    const library = document.getElementById("writingLibrary");
+    const button = document.getElementById("btnWritingLibrary");
+    modal?.classList.toggle("library-open", !!open);
+    library?.setAttribute("aria-hidden", open ? "false" : "true");
+    button?.setAttribute("aria-pressed", open ? "true" : "false");
+}
+
+function saveWritingLocally() {
+    if (!writingScript?.vietnameseText || !writingScript?.targetText) {
+        showToast("Hãy tạo hoặc import một đoạn viết trước khi lưu.");
+        return;
+    }
+
+    const suggested = String(writingScript.title || writingScript.topic || "Bài luyện viết").trim();
+    const name = window.prompt("Đặt tên cho file JSON:", suggested);
+    if (name === null) return;
+    if (!name.trim()) {
+        showToast("Tên file JSON không được để trống.");
+        return;
+    }
+
+    const course = getWritingSelectedCourse();
+    const isTopic = writingMode === "topic";
+    const topicName = String(document.getElementById("writingTopicInput")?.value || writingScript.topic || "").trim();
+    sendToBackend("saveLocalWriting", {
+        name: name.trim(),
+        groupType: isTopic ? "topic" : "course",
+        groupId: isTopic ? topicName.toLowerCase() : String(course?.id || ""),
+        groupName: isTopic ? (topicName || "Chủ đề") : String(course?.title || "Học phần"),
+        writing: writingScript
+    });
+}
+
+function renderWritingLibrary(items) {
+    writingLibraryItems = Array.isArray(items) ? items : [];
+    const root = document.getElementById("writingLibraryList");
+    if (!root) return;
+
+    const groups = new Map();
+    writingLibraryItems.forEach(item => {
+        const key = `${item.groupType || "course"}:${item.groupId || item.groupName || "unknown"}`;
+        if (!groups.has(key)) groups.set(key, { key, name: item.groupName || "Chưa phân loại", items: [] });
+        groups.get(key).items.push(item);
+    });
+
+    if (!groups.size) {
+        root.innerHTML = '<div class="writing-library-empty">Chưa có file JSON đã lưu.</div>';
+        return;
+    }
+
+    root.innerHTML = Array.from(groups.values())
+        .sort((a, b) => a.name.localeCompare(b.name, "vi"))
+        .map(group => {
+            const expanded = writingLibraryExpandedGroups.has(group.key);
+            const files = group.items
+                .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+                .map(item => `
+                    <button class="writing-library-file${writingLibrarySelectedId === item.id ? " selected" : ""}"
+                        type="button" data-writing-id="${escapeWritingHtml(item.id)}" title="Bấm đúp để áp dụng">
+                        <span>${escapeWritingHtml(item.name || "JSON")}.json</span>
+                        <img src="icon/arrow-right-to-bracket-solid-full.svg" alt="Áp dụng" aria-hidden="true">
+                    </button>`).join("");
+            return `
+                <div class="writing-library-group${expanded ? " expanded" : ""}" data-group-key="${escapeWritingHtml(group.key)}">
+                    <button class="writing-library-group-button" type="button">
+                        <img src="icon/chevron-right-solid-full.svg" alt="" aria-hidden="true">
+                        <span>${escapeWritingHtml(group.name)}</span>
+                        <small>${group.items.length}</small>
+                    </button>
+                    <div class="writing-library-files">${files}</div>
+                </div>`;
+        }).join("");
+
+    root.querySelectorAll(".writing-library-group-button").forEach(button => {
+        button.addEventListener("click", () => {
+            const group = button.closest(".writing-library-group");
+            const key = group?.dataset.groupKey || "";
+            if (writingLibraryExpandedGroups.has(key)) writingLibraryExpandedGroups.delete(key);
+            else writingLibraryExpandedGroups.add(key);
+            group?.classList.toggle("expanded", writingLibraryExpandedGroups.has(key));
+        });
+    });
+
+    root.querySelectorAll(".writing-library-file").forEach(button => {
+        button.addEventListener("click", () => {
+            writingLibrarySelectedId = button.dataset.writingId || "";
+            root.querySelectorAll(".writing-library-file").forEach(row => row.classList.toggle("selected", row === button));
+        });
+        button.addEventListener("dblclick", () => {
+            const id = button.dataset.writingId || "";
+            if (id) sendToBackend("loadLocalWriting", { id });
+        });
+    });
+}
+
+function applyStoredWriting(value) {
+    const item = normalizeWritingImport(value);
+    if (!item.vietnameseText || !item.targetText) {
+        showToast("File JSON không có đủ nội dung luyện viết.");
+        return;
+    }
+
+    writingScript = item;
+    if (writingDictationAudio) {
+        try { writingDictationAudio.pause(); } catch (_) {}
+        writingDictationAudio = null;
+    }
+    writingDictationLoading = false;
+    updateWritingDictationSubText();
+    updateDictationPlayButtonState();
+    renderWritingCloze();
+    const vi = document.getElementById("writingVietnameseText");
+    const user = document.getElementById("writingUserText");
+    if (vi) vi.value = item.vietnameseText;
+    if (user) user.value = "";
+    clearWritingResult();
+    clearWritingUserHighlight();
+    updateWritingAnswerLabel();
+    showToast("Đã áp dụng file JSON vào Luyện viết, Nghe viết và Đục lỗ.");
+}
+
 window.closeWritingPractice = function () {
     if (writingBusy) return;
+    setWritingLibraryOpen(false);
     if (writingDictationAudio) {
         try { writingDictationAudio.pause(); } catch (_) {}
         writingDictationAudio = null;
@@ -1093,8 +1348,10 @@ function normalizeWritingImport(value) {
     );
 
     return {
+        ...(source && typeof source === "object" ? source : {}),
         title: firstWritingString(source?.title, source?.name) || "Imported writing",
         topic: firstWritingString(source?.topic, source?.context) || "Imported writing",
+        difficulty: firstWritingString(source?.difficulty),
         vietnameseText,
         targetText,
         targetLanguageName: firstWritingString(source?.targetLanguageName, source?.languageName, source?.language) || target.languageName,
@@ -1890,6 +2147,25 @@ function escapeWritingHtml(value) {
 window.handleWritingHostMessage = function (message) {
     const msg = message || {};
     const data = msg.data || {};
+
+    if (msg.action === "localWritingLibrary") {
+        renderWritingLibrary(data);
+        return;
+    }
+
+    if (msg.action === "localWritingSaved") {
+        renderWritingLibrary(data);
+        setWritingLibraryOpen(true);
+        showToast("Đã lưu file JSON trên máy.", "ok");
+        return;
+    }
+
+    if (msg.action === "localWritingLoaded") {
+        writingLibrarySelectedId = data.id || writingLibrarySelectedId;
+        applyStoredWriting(data.writing);
+        renderWritingLibrary(writingLibraryItems);
+        return;
+    }
 
     if (msg.action === "writingOptions") {
         writingCourses = Array.isArray(data.courses) ? data.courses : [];

@@ -211,6 +211,17 @@ namespace TocflQuiz.Forms
                         SendGeminiSettingsToWeb();
                         break;
 
+                    case "loadGeminiModels":
+                        _ = LoadGeminiModelsToWebAsync(msg.Data);
+                        break;
+
+                    case "testGeminiModels":
+                        _ = TestGeminiModelsToWebAsync(msg.Data);
+                        break;
+                    case "cancelGeminiModelTest":
+                        _geminiModelTestCts?.Cancel();
+                        break;
+
                     case "saveGeminiSettings":
                         HandleSaveGeminiSettings(msg.Data);
                         break;
@@ -282,6 +293,18 @@ namespace TocflQuiz.Forms
 
                     case "getWritingOptions":
                         SendWritingOptionsToWeb();
+                        break;
+
+                    case "getLocalWritingLibrary":
+                        SendLocalWritingLibrary();
+                        break;
+
+                    case "saveLocalWriting":
+                        SaveLocalWriting(msg.Data);
+                        break;
+
+                    case "loadLocalWriting":
+                        LoadLocalWriting(msg.Data);
                         break;
 
                     case "getSpeakingOptions":
@@ -425,6 +448,74 @@ namespace TocflQuiz.Forms
             });
 
             ExecuteScript($"if(window.applyGeminiSettings) window.applyGeminiSettings({json});");
+        }
+
+        private async System.Threading.Tasks.Task LoadGeminiModelsToWebAsync(string data)
+        {
+            string requestId = "";
+            object response;
+            try
+            {
+                using var document = JsonDocument.Parse(data);
+                requestId = document.RootElement.GetProperty("requestId").GetString() ?? "";
+                var key = document.RootElement.GetProperty("apiKey").GetString() ?? "";
+                var models = await GeminiService.ListModelsAsync(key);
+                response = new { requestId, models, error = "" };
+            }
+            catch (OperationCanceledException)
+            {
+                response = new { requestId, error = "Tải model quá thời gian. Hãy thử lại." };
+            }
+            catch (InvalidOperationException error)
+            {
+                response = new { requestId, error = error.Message };
+            }
+            catch
+            {
+                response = new { requestId, error = "Không tải được danh sách model. Kiểm tra kết nối và thử lại." };
+            }
+            var json = JsonSerializer.Serialize(response);
+            ExecuteScript($"if(window.applyGeminiModels) window.applyGeminiModels({json});");
+        }
+
+        private System.Threading.CancellationTokenSource? _geminiModelTestCts;
+
+        private async System.Threading.Tasks.Task TestGeminiModelsToWebAsync(string data)
+        {
+            _geminiModelTestCts?.Cancel();
+            using var cts = new System.Threading.CancellationTokenSource();
+            _geminiModelTestCts = cts;
+            string requestId = "";
+            void Post(object result)
+            {
+                if (IsDisposed || Disposing) return;
+                var json = JsonSerializer.Serialize(result);
+                ExecuteScript($"if(window.applyGeminiModelTest) window.applyGeminiModelTest({json});");
+            }
+            try
+            {
+                using var document = JsonDocument.Parse(data);
+                requestId = document.RootElement.GetProperty("requestId").GetString() ?? "";
+                var key = document.RootElement.GetProperty("apiKey").GetString() ?? "";
+                if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Nhập API key trước khi test.");
+                var selected = document.RootElement.GetProperty("selected").GetString();
+                var models = (await GeminiService.ListModelsAsync(key, cts.Token)).OrderBy(model => model == selected ? 0 : 1).ToList();
+                var completed = 0;
+                foreach (var model in models)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    Post(new { requestId, model, status = "Đang thử…", completed, total = models.Count, done = false });
+                    var status = await GeminiService.ProbeModelAsync(key, model, cts.Token);
+                    completed++;
+                    Post(new { requestId, model, status, completed, total = models.Count, done = false });
+                    if (status.StartsWith("401")) break;
+                    await System.Threading.Tasks.Task.Delay(500, cts.Token);
+                }
+                Post(new { requestId, done = true });
+            }
+            catch (OperationCanceledException) { Post(new { requestId, done = true, error = "Đã dừng kiểm tra." }); }
+            catch { Post(new { requestId, done = true, error = "Không kiểm tra được model. Kiểm tra API key và kết nối rồi thử lại." }); }
+            finally { if (ReferenceEquals(_geminiModelTestCts, cts)) _geminiModelTestCts = null; }
         }
 
         private void HandleSaveGeminiSettings(string data)
@@ -578,6 +669,7 @@ namespace TocflQuiz.Forms
                 _toastScheduler?.NotifySelectedSetChanged();
             }
 
+            SendTopicsToWeb();
             SendCoursesToWeb();
             SendDashboardStatsToWeb();
         }
@@ -677,6 +769,8 @@ namespace TocflQuiz.Forms
                 this.Focus();
                 this.BringToFront();
             }
+            if (_cfg != null) _cfg.DatasetRoot = SettingsService.Load().DatasetRoot;
+            OnRemoteDataChanged();
             SendAuthStatusToWeb();
         }
 
@@ -742,6 +836,9 @@ namespace TocflQuiz.Forms
             ExecuteScript($"if(window.loadServerLogs) window.loadServerLogs({json});");
         }
 
+        private string _lastSyncFailureMessage = "";
+        private DateTime _lastSyncFailureAtUtc;
+
         private void OnLiveMutationFailed(string message)
         {
             if (InvokeRequired)
@@ -749,6 +846,9 @@ namespace TocflQuiz.Forms
                 BeginInvoke(new Action(() => OnLiveMutationFailed(message)));
                 return;
             }
+            if (message == _lastSyncFailureMessage && DateTime.UtcNow - _lastSyncFailureAtUtc < TimeSpan.FromMinutes(1)) return;
+            _lastSyncFailureMessage = message;
+            _lastSyncFailureAtUtc = DateTime.UtcNow;
             SendAlert($"Không cập nhật được thay đổi lên server: {message}");
         }
 
@@ -867,7 +967,7 @@ namespace TocflQuiz.Forms
                     avatarUrl = SupabaseSyncService.Instance.CurrentUserAvatarUrl,
                     isSyncing = true,
                     status = "syncing",
-                    message = mergeWithLocal ? "Đang merge dữ liệu..." : "Đang tải dữ liệu DB để thay thế local..."
+                    message = "Đang nhận dữ liệu server và cập nhật cache tài khoản..."
                 });
                 ExecuteScript($"if(window.updateAuthDisplay) window.updateAuthDisplay({syncingPayload});");
 

@@ -1,6 +1,7 @@
 // Dashboard statistics and chart rendering
 let srsManagerData = null;
 const srsExpandedCourseIds = new Set();
+let activeSrsReviewMenu = null;
 
 window.showStatistics = function () {
     const screen = document.getElementById("dashboardScreen");
@@ -55,25 +56,48 @@ window.toggleSrsReviewMenu = function (event, courseId) {
     const trigger = event?.currentTarget;
     const targetMenu = trigger?.closest(".srs-review-menu")
         || document.querySelector(`.srs-review-menu[data-course-id="${cssEscapeValue(courseId)}"]`);
-
-    document.querySelectorAll(".srs-review-menu.open").forEach(menu => {
-        if (menu !== targetMenu) menu.classList.remove("open");
-    });
-
     if (!targetMenu || !trigger) return;
 
-    const willOpen = !targetMenu.classList.contains("open");
-    targetMenu.classList.toggle("open", willOpen);
+    const wasOpen = activeSrsReviewMenu?.owner === targetMenu;
+    closeSrsReviewMenu();
+    if (wasOpen) return;
 
-    if (willOpen) {
-        const rect = trigger.getBoundingClientRect();
-        const menuWidth = 132;
-        const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
-        const top = Math.min(window.innerHeight - 84, rect.bottom + 6);
-        targetMenu.style.setProperty("--srs-menu-left", `${left}px`);
-        targetMenu.style.setProperty("--srs-menu-top", `${top}px`);
-    }
+    const options = targetMenu.querySelector(".srs-review-options");
+    if (!options) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = 196;
+    const menuHeight = 174;
+    const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= menuHeight + 8
+        ? rect.bottom + 6
+        : Math.max(8, rect.top - menuHeight - 6);
+
+    targetMenu.classList.add("open");
+    trigger.setAttribute("aria-expanded", "true");
+    options.style.left = `${left}px`;
+    options.style.top = `${top}px`;
+    options.classList.add("open");
+    document.body.appendChild(options);
+    activeSrsReviewMenu = { owner: targetMenu, options, trigger };
 };
+
+function closeSrsReviewMenu() {
+    if (!activeSrsReviewMenu) return;
+
+    const { owner, options, trigger } = activeSrsReviewMenu;
+    owner.classList.remove("open");
+    trigger.setAttribute("aria-expanded", "false");
+    options.classList.remove("open");
+    options.style.removeProperty("left");
+    options.style.removeProperty("top");
+
+    if (owner.isConnected) owner.appendChild(options);
+    else options.remove();
+
+    activeSrsReviewMenu = null;
+}
 
 window.applyDueReviewReminder = function (payload) {
     // Reminder popup intentionally disabled; dashboard actions remain available.
@@ -88,6 +112,7 @@ window.applySrsManagerData = function (data) {
 };
 
 window.renderSrsManager = function () {
+    closeSrsReviewMenu();
     const container = document.getElementById("srsDueGroups");
     if (!container) return;
 
@@ -133,10 +158,17 @@ window.renderSrsManager = function () {
                 <div class="srs-course-tools">
                     <input id="${srsCourseInputId(course.id)}_level" type="number" min="0" max="7" value="1" title="Level áp dụng">
                     <input id="${srsCourseInputId(course.id)}_due" type="date" value="${todayInputValue()}" title="Ngày đến hạn">
-                    <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayFlashcards('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Ôn riêng</button>
-                    <button class="btn srs-action-btn" type="button" onclick="reviewDueTodayQuiz('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Ki\u1ec3m tra</button>
-                    <button class="btn srs-action-btn" type="button" onclick="saveSrsCourse('${escapeJsAttr(course.id)}','${srsCourseInputId(course.id)}')">SRS cả học phần</button>
-                    <button class="btn srs-action-btn" type="button" onclick="clearSrsCourse('${escapeJsAttr(course.id)}')">Xóa SRS học phần</button>
+                    <div class="srs-review-menu srs-course-action-menu" data-course-id="${escapeHtml(course.id)}">
+                        <button class="btn srs-action-btn srs-course-action-trigger" type="button"
+                            aria-haspopup="menu" aria-expanded="false"
+                            onclick="toggleSrsReviewMenu(event, '${escapeJsAttr(course.id)}')">Thao tác <span aria-hidden="true">▾</span></button>
+                        <div class="srs-review-options srs-course-action-options" role="menu">
+                            <button type="button" role="menuitem" onclick="reviewDueTodayFlashcards('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Ôn thẻ đến hạn</button>
+                            <button type="button" role="menuitem" onclick="reviewDueTodayQuiz('${escapeJsAttr(course.id)}')" ${!(course.due || 0) ? "disabled title='Không có thẻ đến hạn'" : ""}>Kiểm tra thẻ đến hạn</button>
+                            <button type="button" role="menuitem" onclick="saveSrsCourse('${escapeJsAttr(course.id)}','${srsCourseInputId(course.id)}')">Lưu SRS cả học phần</button>
+                            <button class="danger" type="button" role="menuitem" onclick="clearSrsCourse('${escapeJsAttr(course.id)}')">Xóa SRS học phần</button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="srs-card-list">
@@ -185,8 +217,7 @@ function enhanceSrsReviewMenus() {
 }
 
 document.addEventListener("click", () => {
-    document.querySelectorAll(".srs-review-menu.open")
-        .forEach(menu => menu.classList.remove("open"));
+    closeSrsReviewMenu();
 });
 
 window.toggleSrsCourse = function (courseId) {

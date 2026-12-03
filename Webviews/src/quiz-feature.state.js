@@ -62,5 +62,6 @@ let quizMatchRows = [];
 let defaultLearnSettings = {
     mc: true,
     write: true,
-    flash: false
+    flash: false,
+    promptMode: 2
 };

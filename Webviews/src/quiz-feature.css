@@ -566,13 +566,39 @@
         text-decoration: none;
       }
 
-      .learn-cjk {
+      #quizLearnView .learn-cjk {
+        font-size: var(--learn-chinese-font-size, 48px);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
         font-family: "DFKai-SB", "BiauKai", "KaiTi", "STKaiti", "Microsoft JhengHei UI", "Microsoft JhengHei", "Segoe UI", sans-serif;
         font-weight: 850;
         font-stretch: normal;
         font-style: normal;
         letter-spacing: 0;
         text-decoration: none;
+      }
+
+      .learn-font-size-field {
+        margin-bottom: 20px;
+      }
+
+      .learn-font-size-field label {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 800;
+        margin-bottom: 12px;
+      }
+
+      .learn-font-size-field output {
+        white-space: nowrap;
+        color: #84a1ff;
+      }
+
+      .learn-font-size-field input[type="range"] {
+        width: 100%;
+        accent-color: #84a1ff;
+        cursor: pointer;
       }
 
       .learn-choice:hover {
@@ -968,6 +994,40 @@
 
       .learn-toggle-switch.on span {
         transform: translateX(20px);
+      }
+
+      .learn-prompt-mode-field {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        margin-top: 14px;
+        padding-top: 18px;
+        border-top: 1px solid #2a2e38;
+      }
+
+      .learn-prompt-mode-field label {
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 900;
+      }
+
+      .learn-prompt-mode-select {
+        width: 100%;
+        height: 44px;
+        border: 1px solid #3a4150;
+        border-radius: 8px;
+        background: #090b10;
+        color: #ffffff;
+        padding: 0 38px 0 12px;
+        font: 800 15px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        color-scheme: dark;
+        cursor: pointer;
+      }
+
+      .learn-prompt-mode-select:hover,
+      .learn-prompt-mode-select:focus {
+        border-color: #a8a8ff;
+        outline: none;
       }
 
       .learn-reset-btn {

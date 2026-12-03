@@ -21,6 +21,7 @@ namespace TocflQuiz.Services
                 CoreWebView2HostResourceAccessKind.Allow);
 
             TryMapFolder(webView, DatasetHostName, CardSetStorage.BaseDir);
+            LocalSpeechPractice.Attach(webView);
         }
 
         public static void NavigateToPage(WebView2 webView, string relativePath)

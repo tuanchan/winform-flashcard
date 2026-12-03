@@ -351,7 +351,13 @@ namespace TocflQuiz.Services
                 Items = items,
                 TopicId = config.TopicId,
                 SyncOrigin = string.IsNullOrWhiteSpace(config.SyncOrigin) ? "local" : config.SyncOrigin,
-                HasLocalNameConflict = config.HasLocalNameConflict
+                HasLocalNameConflict = config.HasLocalNameConflict,
+                Revision = config.Revision,
+                LastDeviceId = config.LastDeviceId,
+                LastMutationId = config.LastMutationId,
+                IsFavorite = config.IsFavorite,
+                IsArchived = config.IsArchived,
+                LastSyncedHash = config.LastSyncedHash ?? ""
             };
         }
 
@@ -375,6 +381,12 @@ namespace TocflQuiz.Services
                 TopicId = set.TopicId,
                 SyncOrigin = string.IsNullOrWhiteSpace(set.SyncOrigin) ? "local" : set.SyncOrigin,
                 HasLocalNameConflict = set.HasLocalNameConflict,
+                Revision = set.Revision,
+                LastDeviceId = set.LastDeviceId,
+                LastMutationId = set.LastMutationId,
+                IsFavorite = set.IsFavorite,
+                IsArchived = set.IsArchived,
+                LastSyncedHash = set.LastSyncedHash ?? "",
                 RelativeVocabPath = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.VocabsFileNameValue}",
                 RelativeNotYetPath = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.NotYetFileNameValue}",
                 RelativeAudioDir = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.AudioFolderNameValue}"

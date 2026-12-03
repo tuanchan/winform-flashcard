@@ -89,6 +89,10 @@ namespace TocflQuiz.Controls.Features
                 _cardWidthPercent = ClampCardDimension(settings.CardWidth);
                 _cardHeightPercent = ClampCardDimension(settings.CardHeight);
                 _cardCustomSize = settings.CardCustomSize;
+                _ttsEnabled = settings.TtsEnabled;
+                _autoPronounce = settings.AutoPronounce;
+                if (_autoPronounce)
+                    _ttsEnabled = true;
             }
             catch { }
         }
@@ -106,7 +110,9 @@ namespace TocflQuiz.Controls.Features
                     CardZoom = _cardZoomPercent,
                     CardWidth = _cardWidthPercent,
                     CardHeight = _cardHeightPercent,
-                    CardCustomSize = _cardCustomSize
+                    CardCustomSize = _cardCustomSize,
+                    TtsEnabled = _ttsEnabled,
+                    AutoPronounce = _autoPronounce
                 };
 
                 File.WriteAllText(path, JsonSerializer.Serialize(settings, new JsonSerializerOptions
@@ -141,6 +147,8 @@ namespace TocflQuiz.Controls.Features
             public int CardWidth { get; set; } = 100;
             public int CardHeight { get; set; } = 100;
             public bool CardCustomSize { get; set; }
+            public bool TtsEnabled { get; set; }
+            public bool AutoPronounce { get; set; }
         }
 
         private string GetFrontText(CardItem item)

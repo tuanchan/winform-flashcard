@@ -19,6 +19,7 @@ namespace TocflQuiz.Services
     {
         private const string BackupFolderName = "backup";
         private const string DialoguesFolderName = "Dialogues";
+        private const string TopicsFileName = "topics.json";
 
         public static string BackupFolderPath =>
             Path.Combine(AppContext.BaseDirectory, BackupFolderName);
@@ -237,6 +238,12 @@ namespace TocflQuiz.Services
             foreach (var file in Directory.GetFiles(sourceDir))
             {
                 var target = Path.Combine(targetDir, Path.GetFileName(file));
+                if (string.Equals(Path.GetFileName(file), TopicsFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    MergeTopicsFile(file, target);
+                    continue;
+                }
+
                 if (!File.Exists(target))
                     File.Copy(file, target);
             }
@@ -264,6 +271,58 @@ namespace TocflQuiz.Services
             }
 
             return renamedCount;
+        }
+
+        private static void MergeTopicsFile(string sourcePath, string targetPath)
+        {
+            if (!File.Exists(sourcePath))
+                return;
+
+            if (!File.Exists(targetPath))
+            {
+                File.Copy(sourcePath, targetPath);
+                return;
+            }
+
+            try
+            {
+                var sourceJson = File.ReadAllText(sourcePath, CardSetStorage.Utf8NoBomEncoding);
+                var targetJson = File.ReadAllText(targetPath, CardSetStorage.Utf8NoBomEncoding);
+                var sourceTopics = JsonSerializer.Deserialize<System.Collections.Generic.List<Topic>>(
+                    sourceJson,
+                    CardSetStorage.JsonOptionsValue) ?? new System.Collections.Generic.List<Topic>();
+                var targetTopics = JsonSerializer.Deserialize<System.Collections.Generic.List<Topic>>(
+                    targetJson,
+                    CardSetStorage.JsonOptionsValue) ?? new System.Collections.Generic.List<Topic>();
+
+                var existingIds = new System.Collections.Generic.HashSet<string>(
+                    targetTopics
+                        .Where(topic => !string.IsNullOrWhiteSpace(topic.Id))
+                        .Select(topic => topic.Id),
+                    StringComparer.OrdinalIgnoreCase);
+
+                var changed = false;
+                foreach (var topic in sourceTopics)
+                {
+                    if (topic == null || string.IsNullOrWhiteSpace(topic.Id) || !existingIds.Add(topic.Id))
+                        continue;
+
+                    targetTopics.Add(topic);
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    File.WriteAllText(
+                        targetPath,
+                        JsonSerializer.Serialize(targetTopics, CardSetStorage.JsonOptionsValue),
+                        CardSetStorage.Utf8NoBomEncoding);
+                }
+            }
+            catch
+            {
+                // Keep the existing topics file intact if either input is invalid.
+            }
         }
 
         public static int NormalizeDialogueFolders()

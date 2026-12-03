@@ -39,16 +39,19 @@ namespace TocflQuiz.Controls.Features
                     Sentence = sentence,
                     LearnMultipleChoice = current.LearnMultipleChoice,
                     LearnWriting = current.LearnWriting,
-                    LearnFlashcard = current.LearnFlashcard
+                    LearnFlashcard = current.LearnFlashcard,
+                    LearnPromptMode = current.LearnPromptMode
                 });
         }
 
-        private void SaveCurrentLearnPreference(bool multipleChoice, bool writing, bool flashcard)
+        private void SaveCurrentLearnPreference(bool multipleChoice, bool writing, bool flashcard, int promptMode)
         {
             if (_set == null) return;
 
             if (!multipleChoice && !writing && !flashcard)
                 multipleChoice = true;
+
+            promptMode = Math.Max(0, Math.Min(promptMode, 2));
 
             var current = GetCurrentQuizPreference();
             SettingsService.SaveQuizPreference(
@@ -64,7 +67,8 @@ namespace TocflQuiz.Controls.Features
                     Sentence = current.Sentence,
                     LearnMultipleChoice = multipleChoice,
                     LearnWriting = writing,
-                    LearnFlashcard = flashcard
+                    LearnFlashcard = flashcard,
+                    LearnPromptMode = promptMode
                 });
         }
 
@@ -135,6 +139,7 @@ namespace TocflQuiz.Controls.Features
             bool learnMultipleChoice = pref.LearnMultipleChoice;
             bool learnWriting = pref.LearnWriting;
             bool learnFlashcard = pref.LearnFlashcard;
+            int learnPromptMode = Math.Max(0, Math.Min(pref.LearnPromptMode, 2));
 
             if (sentence)
             {
@@ -161,7 +166,8 @@ namespace TocflQuiz.Controls.Features
                 {
                     mc = learnMultipleChoice,
                     write = learnWriting,
-                    flash = learnFlashcard
+                    flash = learnFlashcard,
+                    promptMode = learnPromptMode
                 },
                 sourceLanguage = GetSourceLanguageLabel(),
                 answerModeOptions = new[]

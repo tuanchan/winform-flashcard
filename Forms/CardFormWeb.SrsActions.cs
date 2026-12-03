@@ -122,9 +122,26 @@ namespace TocflQuiz.Forms
             if (_flashcardsView == null)
                 _flashcardsView = new Controls.Features.FlashcardsFeatureControlWeb();
 
+            _flashcardsView.DueReviewCompleted -= RefreshDashboardAfterDueReview;
+            _flashcardsView.DueReviewCompleted += RefreshDashboardAfterDueReview;
+
             _flashcardsView.LoadDueTodayReview(dueSetsList);
             TryCallSetDarkMode(_flashcardsView, _isDarkMode);
             ShowWinHost(_flashcardsView);
+        }
+
+        private void RefreshDashboardAfterDueReview()
+        {
+            try
+            {
+                ReloadAndSendCourses();
+                SendDashboardStatsToWeb();
+                SendSrsManagerDataToWeb();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Refresh dashboard after due review failed: {ex.Message}");
+            }
         }
 
         private void ShowDueTodayQuiz(string? dataJson = null)
@@ -294,6 +311,11 @@ namespace TocflQuiz.Forms
                 return;
 
             var items = CardSetStorage.LoadVocabularyItems(set);
+            var deletedCard = items.FirstOrDefault(item =>
+                string.Equals(CardSetStorage.BuildCardKey(item), cardKey, StringComparison.Ordinal));
+            if (deletedCard == null)
+                return;
+            SupabaseSyncService.Instance.NotifyLocalCardDeleted(set, deletedCard);
             items = items.Where(item => !string.Equals(CardSetStorage.BuildCardKey(item), cardKey, StringComparison.Ordinal)).ToList();
             SaveCourseItems(set, items);
 

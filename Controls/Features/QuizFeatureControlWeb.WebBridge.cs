@@ -119,7 +119,8 @@ namespace TocflQuiz.Controls.Features
                         SaveCurrentLearnPreference(
                             TryGetBool(msg.Data, "mc", true),
                             TryGetBool(msg.Data, "write", true),
-                            TryGetBool(msg.Data, "flash", true));
+                            TryGetBool(msg.Data, "flash", true),
+                            TryGetInt(msg.Data, "promptMode", 2));
                         break;
 
                     case "pick":

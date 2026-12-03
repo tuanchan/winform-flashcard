@@ -31,6 +31,9 @@ namespace TocflQuiz.Services
                 CardSetStorage.BaseDir
             };
 
+            // Never mix installed/legacy datasets into another account's cache.
+            if (CardSetStorage.AccountScoped) return roots;
+
             AddExistingRoot(roots, Path.Combine(NormalizeRoot(AppContext.BaseDirectory)!, "Dataset"));
 
             AddLegacyHocPhanRoot(roots, CardSetStorage.DatasetRoot);

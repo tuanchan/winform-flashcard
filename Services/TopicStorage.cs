@@ -20,7 +20,7 @@ namespace TocflQuiz.Services
             return Path.Combine(CardSetStorage.BaseDir, "topics.json");
         }
 
-        public static List<Topic> LoadAllTopics()
+        public static List<Topic> LoadAllTopics(bool includeDeleted = false)
         {
             try
             {
@@ -32,7 +32,7 @@ namespace TocflQuiz.Services
 
                 var json = File.ReadAllText(filePath);
                 var topics = JsonSerializer.Deserialize<List<Topic>>(json, JsonOptions);
-                return topics ?? new List<Topic>();
+                return (topics ?? new List<Topic>()).Where(topic => includeDeleted || string.IsNullOrWhiteSpace(topic.DeletedAt)).ToList();
             }
             catch (Exception ex)
             {
@@ -45,6 +45,8 @@ namespace TocflQuiz.Services
         {
             try
             {
+                foreach (var tombstone in LoadAllTopics(includeDeleted: true).Where(topic => !string.IsNullOrWhiteSpace(topic.DeletedAt)))
+                    if (!topics.Any(topic => topic.Id == tombstone.Id)) topics.Add(tombstone);
                 var filePath = GetTopicsFilePath();
                 var dir = Path.GetDirectoryName(filePath);
                 if (!string.IsNullOrWhiteSpace(dir))
@@ -58,6 +60,7 @@ namespace TocflQuiz.Services
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error saving topics: {ex.Message}");
+                if (SupabaseSyncService.Instance.IsApplyingRemoteChanges) throw;
             }
         }
 
@@ -66,7 +69,7 @@ namespace TocflQuiz.Services
             if (topic == null || string.IsNullOrWhiteSpace(topic.Id))
                 return;
 
-            var topics = LoadAllTopics();
+            var topics = LoadAllTopics(includeDeleted: true);
             var index = topics.FindIndex(t => string.Equals(t.Id, topic.Id, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
@@ -106,9 +109,9 @@ namespace TocflQuiz.Services
                 }
             }
 
+            SupabaseSyncService.Instance.NotifyLocalTopicDeleted(target);
             topics.Remove(target);
             SaveAllTopics(topics);
-            SupabaseSyncService.Instance.NotifyLocalTopicDeleted(target);
 
             return true;
         }

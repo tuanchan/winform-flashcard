@@ -45,6 +45,43 @@ namespace TocflQuiz.Forms
             });
         }
 
+        private void SendLocalWritingLibrary()
+        {
+            try
+            {
+                PostWriting("localWritingLibrary", WritingPracticeStore.List());
+            }
+            catch (Exception ex)
+            {
+                PostWriting("writingToast", new { type = "warn", text = $"Không đọc được kho bài viết: {ex.Message}" });
+            }
+        }
+
+        private void SaveLocalWriting(string data)
+        {
+            try
+            {
+                WritingPracticeStore.Save(data);
+                PostWriting("localWritingSaved", WritingPracticeStore.List());
+            }
+            catch (Exception ex)
+            {
+                PostWriting("writingToast", new { type = "warn", text = ex.Message });
+            }
+        }
+
+        private void LoadLocalWriting(string data)
+        {
+            try
+            {
+                PostWriting("localWritingLoaded", WritingPracticeStore.Load(data));
+            }
+            catch (Exception ex)
+            {
+                PostWriting("writingToast", new { type = "warn", text = ex.Message });
+            }
+        }
+
         private async Task GenerateWritingPracticeAsync(string data)
         {
             try

@@ -3,8 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -32,17 +34,41 @@ namespace TocflQuiz.Services
             public string Type { get; }
             public string? Id { get; }
             public string? CardId { get; }
+            public string OwnerId { get; }
+            public JsonElement Record { get; }
+            public JsonElement OldRecord { get; }
+            public int Attempts { get; set; }
+            public DateTime NextAttemptAtUtc { get; set; } = DateTime.UtcNow;
+            public string Key => $"{Table}:{Id ?? CardId ?? "missing"}";
 
-            public PendingRealtimeChange(string table, string type, string? id, string? cardId)
+            public PendingRealtimeChange(
+                string table,
+                string type,
+                string? id,
+                string? cardId,
+                JsonElement record,
+                JsonElement oldRecord)
             {
                 Table = table;
                 Type = type;
                 Id = id;
                 CardId = cardId;
+                Record = record.ValueKind == JsonValueKind.Undefined ? default : record.Clone();
+                OldRecord = oldRecord.ValueKind == JsonValueKind.Undefined ? default : oldRecord.Clone();
+                OwnerId = Source.ValueKind == JsonValueKind.Object && Source.TryGetProperty("owner_id", out var owner)
+                    ? owner.GetString() ?? "" : SettingsService.Load().Auth.UserId;
             }
+
+            public JsonElement Source => Record.ValueKind == JsonValueKind.Object ? Record : OldRecord;
         }
 
-        private readonly List<PendingRealtimeChange> _pendingChanges = new();
+        private readonly Dictionary<string, PendingRealtimeChange> _pendingChanges =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        private sealed class RealtimeReconnectException : Exception
+        {
+            public RealtimeReconnectException(string message) : base(message) { }
+        }
 
         /// <summary>Starts one authenticated Supabase Realtime connection for course data.</summary>
         public Task StartRealtimeAsync()
@@ -57,9 +83,11 @@ namespace TocflQuiz.Services
                 _realtimeCts?.Cancel();
                 _realtimeCts?.Dispose();
                 _realtimeCts = new CancellationTokenSource();
-                _realtimeTask = Task.Run(() => RunRealtimeLoopAsync(_realtimeCts.Token));
+                var realtimeToken = _realtimeCts.Token;
+                _realtimeTask = Task.Run(() => RunRealtimeLoopAsync(realtimeToken));
             }
 
+            _ = PullAccountChangesAsync();
             return Task.CompletedTask;
         }
 
@@ -71,6 +99,7 @@ namespace TocflQuiz.Services
                 _realtimeCts?.Dispose();
                 _realtimeCts = null;
                 _realtimeTask = null;
+                _pendingChanges.Clear();
             }
         }
 
@@ -100,7 +129,8 @@ namespace TocflQuiz.Services
                         {
                             ["event"] = "*",
                             ["schema"] = "public",
-                            ["table"] = table
+                            ["table"] = table,
+                            ["filter"] = $"owner_id=eq.{auth.UserId}"
                         });
                     }
 
@@ -124,9 +154,15 @@ namespace TocflQuiz.Services
                     };
                     ServerLogService.Log("Realtime: Đăng ký lắng nghe thay đổi các bảng (topics, courses, cards, review_states)...");
                     await SendRealtimeAsync(socket, join, cancellationToken);
+                    // Receive the join reply immediately; downloads run on
+                    // their own serialized worker and cannot block heartbeats.
 
                     using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var heartbeat = SendRealtimeHeartbeatsAsync(socket, heartbeatCts.Token);
+                    var heartbeat = SendRealtimeHeartbeatsAsync(
+                        socket,
+                        topic,
+                        joinRef,
+                        heartbeatCts.Token);
                     try
                     {
                         while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
@@ -180,13 +216,34 @@ namespace TocflQuiz.Services
             }
         }
 
-        private static async Task SendRealtimeHeartbeatsAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+        private async Task SendRealtimeHeartbeatsAsync(
+            ClientWebSocket socket,
+            string topic,
+            string joinRef,
+            CancellationToken cancellationToken)
         {
             var reference = 2;
             while (!cancellationToken.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken);
                 if (socket.State != WebSocketState.Open) return;
+
+                // Heartbeats keep the socket alive but do not refresh the JWT
+                // authorizing postgres_changes on the joined channel.
+                await EnsureValidTokenAsync();
+                var auth = SettingsService.Load().Auth;
+                if (auth == null || string.IsNullOrWhiteSpace(auth.AccessToken))
+                    throw new RealtimeReconnectException(
+                        "Phiên đăng nhập Realtime không còn access token.");
+
+                await SendRealtimeAsync(socket, new
+                {
+                    topic,
+                    @event = "access_token",
+                    payload = new { access_token = auth.AccessToken },
+                    @ref = Interlocked.Increment(ref reference),
+                    join_ref = joinRef
+                }, cancellationToken);
                 await SendRealtimeAsync(socket, new
                 {
                     topic = "phoenix",
@@ -203,8 +260,51 @@ namespace TocflQuiz.Services
             {
                 using var doc = JsonDocument.Parse(message);
                 var root = doc.RootElement;
-                if (!root.TryGetProperty("event", out var eventProperty) || eventProperty.GetString() != "postgres_changes")
+                if (!root.TryGetProperty("event", out var eventProperty))
                     return;
+                var eventName = eventProperty.GetString() ?? "";
+
+                if (eventName == "phx_error" || eventName == "phx_close")
+                {
+                    throw new RealtimeReconnectException(
+                        $"Kênh Supabase gửi {eventName}; cần kết nối lại.");
+                }
+
+                if (eventName == "system" &&
+                    root.TryGetProperty("payload", out var systemPayload) &&
+                    systemPayload.TryGetProperty("status", out var systemStatus) &&
+                    string.Equals(systemStatus.GetString(), "error", StringComparison.OrdinalIgnoreCase))
+                {
+                    var reason = systemPayload.TryGetProperty("message", out var systemMessage)
+                        ? systemMessage.GetString()
+                        : "system error";
+                    throw new RealtimeReconnectException(
+                        $"Supabase Realtime system error: {reason}");
+                }
+
+                if (eventName == "phx_reply" &&
+                    root.TryGetProperty("payload", out var replyPayload))
+                {
+                    var status = replyPayload.TryGetProperty("status", out var statusValue)
+                        ? statusValue.GetString()
+                        : "";
+                    if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var reason = "channel join failed";
+                        if (replyPayload.TryGetProperty("response", out var response) &&
+                            response.ValueKind == JsonValueKind.Object &&
+                            response.TryGetProperty("reason", out var reasonValue))
+                            reason = reasonValue.GetString() ?? reason;
+                        throw new RealtimeReconnectException(
+                            $"Supabase Realtime từ chối channel: {reason}");
+                    }
+                    if (string.Equals(status, "ok", StringComparison.OrdinalIgnoreCase) &&
+                        root.TryGetProperty("ref", out var replyRef) && replyRef.ToString() == "1")
+                        _ = PullAccountChangesAsync();
+                    return;
+                }
+
+                if (eventName != "postgres_changes") return;
                 if (!root.TryGetProperty("payload", out var payload) ||
                     !payload.TryGetProperty("data", out var data) ||
                     !data.TryGetProperty("table", out var tableProperty))
@@ -218,6 +318,10 @@ namespace TocflQuiz.Services
                         var type = typeProperty.GetString() ?? "";
                         data.TryGetProperty("record", out var record);
                         data.TryGetProperty("old_record", out var oldRecord);
+                        var source = record.ValueKind == JsonValueKind.Object ? record : oldRecord;
+                        if (source.ValueKind == JsonValueKind.Object &&
+                            source.TryGetProperty("owner_id", out var rowOwner) &&
+                            rowOwner.GetString() != SettingsService.Load().Auth.UserId) return;
 
                         string? id = null;
                         if (record.ValueKind == JsonValueKind.Object && record.TryGetProperty("id", out var idProp))
@@ -235,12 +339,17 @@ namespace TocflQuiz.Services
                         
                         lock (_realtimeLock)
                         {
-                            _pendingChanges.Add(new PendingRealtimeChange(table, type, id, cardId));
+                            var change = new PendingRealtimeChange(table, type, id, cardId, record, oldRecord);
+                            _pendingChanges[change.Key] = change;
                         }
                         
                         _ = RefreshAfterRemoteChangeAsync();
                     }
                 }
+            }
+            catch (RealtimeReconnectException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -248,7 +357,473 @@ namespace TocflQuiz.Services
             }
         }
 
+        private sealed class RealtimeCourseBuffer
+        {
+            public CardSet Course { get; init; } = null!;
+            public List<CardItem> Cards { get; set; } = new();
+            public bool Dirty { get; set; }
+        }
+
         private async Task RefreshAfterRemoteChangeAsync()
+        {
+            if (Interlocked.Exchange(ref _remoteRefreshScheduled, 1) != 0) return;
+            var gateTaken = false;
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+                List<PendingRealtimeChange> due;
+                lock (_realtimeLock)
+                {
+                    due = _pendingChanges.Values
+                        .Where(change => change.NextAttemptAtUtc <= DateTime.UtcNow)
+                        .OrderBy(change => SyncV2TableOrder(change.Table))
+                        .ToList();
+                }
+                if (due.Count == 0) return;
+                if (!IsLoggedIn || IsSyncing || Volatile.Read(ref _liveMutationDepth) > 0)
+                {
+                    ServerLogService.Log("Realtime: giữ nguyên batch vì C# đang bận; sẽ thử lại.");
+                    return;
+                }
+
+                gateTaken = await _mutationGate.WaitAsync(0);
+                if (!gateTaken)
+                {
+                    ServerLogService.Log("Realtime: mutation gate đang bận; batch vẫn nằm trong queue.");
+                    return;
+                }
+
+                IsApplyingRemoteChanges = true;
+                var currentOwner = SettingsService.Load().Auth.UserId;
+                due.RemoveAll(change => change.OwnerId != currentOwner);
+                if (due.Count == 0) return;
+                var (applied, failures) = await ApplyIncrementalBatchAsync(due);
+                var terminalFailures = new List<PendingRealtimeChange>();
+                lock (_realtimeLock)
+                {
+                    foreach (var change in applied)
+                    {
+                        if (_pendingChanges.TryGetValue(change.Key, out var current) &&
+                            ReferenceEquals(current, change))
+                            _pendingChanges.Remove(change.Key);
+                    }
+                    foreach (var failure in failures)
+                    {
+                        var change = failure.Key;
+                        var error = failure.Value;
+                        change.Attempts++;
+                        if (change.Attempts >= 8 || error is InvalidDataException)
+                        {
+                            if (_pendingChanges.TryGetValue(change.Key, out var current) &&
+                                ReferenceEquals(current, change))
+                                _pendingChanges.Remove(change.Key);
+                            terminalFailures.Add(change);
+                            ServerLogService.Log($"Realtime dead-letter {change.Key}: {error.Message}");
+                        }
+                        else
+                        {
+                            change.NextAttemptAtUtc = DateTime.UtcNow.AddSeconds(
+                                Math.Min(60, Math.Pow(2, change.Attempts)));
+                            ServerLogService.Log($"Realtime retry {change.Key} lần {change.Attempts}: {error.Message}");
+                        }
+                    }
+                }
+                // A live event (or failed row) never advances a pull checkpoint.
+                if (applied.Count > 0)
+                {
+                    ServerLogService.Log($"Realtime: đã commit {applied.Count} thay đổi local từ payload.");
+                    RemoteDataChanged?.Invoke();
+                }
+            }
+            catch (Exception ex)
+            {
+                ServerLogService.Log($"Realtime lỗi áp dụng batch: {ex.Message}");
+                Debug.WriteLine(ex);
+            }
+            finally
+            {
+                IsApplyingRemoteChanges = false;
+                if (gateTaken) _mutationGate.Release();
+                Interlocked.Exchange(ref _remoteRefreshScheduled, 0);
+                DateTime? next = null;
+                lock (_realtimeLock)
+                {
+                    if (_pendingChanges.Count > 0)
+                        next = _pendingChanges.Values.Min(change => change.NextAttemptAtUtc);
+                }
+                if (next.HasValue) _ = ScheduleRealtimeRetryAsync(next.Value);
+            }
+        }
+
+        private async Task ScheduleRealtimeRetryAsync(DateTime nextAttemptAtUtc)
+        {
+            var delay = nextAttemptAtUtc - DateTime.UtcNow;
+            if (delay < TimeSpan.FromMilliseconds(150)) delay = TimeSpan.FromMilliseconds(150);
+            if (delay > TimeSpan.FromSeconds(60)) delay = TimeSpan.FromSeconds(60);
+            await Task.Delay(delay);
+            await RefreshAfterRemoteChangeAsync();
+        }
+
+        private async Task<(List<PendingRealtimeChange> Applied,
+            Dictionary<PendingRealtimeChange, Exception> Failures)> ApplyIncrementalBatchAsync(
+                List<PendingRealtimeChange> changes, bool replayCurrent = false)
+        {
+            var applied = new List<PendingRealtimeChange>();
+            var failures = new Dictionary<PendingRealtimeChange, Exception>();
+            var buffers = CardSetStorage.LoadAllSetsSafe()
+                .Where(course => !string.IsNullOrWhiteSpace(course.ServerId))
+                .ToDictionary(
+                    course => course.ServerId!,
+                    course => new RealtimeCourseBuffer
+                    {
+                        Course = course,
+                        Cards = CardSetStorage.LoadVocabularyItems(course)
+                    },
+                    StringComparer.OrdinalIgnoreCase);
+
+            foreach (var change in changes)
+            {
+                try
+                {
+                    ApplyIncrementalChangeAsync(change, buffers, replayCurrent);
+                    applied.Add(change);
+                }
+                catch (Exception ex)
+                {
+                    failures[change] = ex;
+                }
+            }
+
+            foreach (var buffer in buffers.Values.Where(item => item.Dirty))
+            {
+                for (var index = 0; index < buffer.Cards.Count; index++)
+                    if (buffer.Cards[index].Position < 0) buffer.Cards[index].Position = index;
+                buffer.Cards = buffer.Cards.OrderBy(card => card.Position)
+                    .ThenBy(card => card.Id, StringComparer.Ordinal).ToList();
+                buffer.Course.Items = buffer.Cards;
+                buffer.Course.VocabCount = buffer.Cards.Count;
+                CardSetStorage.SaveSetJson(buffer.Course);
+            }
+            await Task.CompletedTask;
+            return (applied, failures);
+        }
+
+        private void ApplyIncrementalChangeAsync(
+            PendingRealtimeChange change,
+            Dictionary<string, RealtimeCourseBuffer> buffers, bool replayCurrent)
+        {
+            var row = change.Source;
+            if (row.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"Payload {change.Key} không có record/old_record.");
+            var auth = SettingsService.Load().Auth;
+            var ownerId = ReadRealtimeString(row, "owner_id");
+            if (auth == null || string.IsNullOrWhiteSpace(auth.UserId) ||
+                (!string.IsNullOrWhiteSpace(ownerId) &&
+                 !string.Equals(ownerId, auth.UserId, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Payload {change.Key} sai owner_id.");
+
+            var deleted = change.Type == "DELETE" ||
+                          !string.IsNullOrWhiteSpace(ReadRealtimeString(row, "deleted_at"));
+            var revision = ReadRealtimeInt64(row, "revision");
+            var lastDeviceId = ReadRealtimeString(row, "last_device_id");
+            var lastMutationId = ReadRealtimeString(row, "last_mutation_id");
+            var localDeviceId = EnsureSyncV2DeviceId();
+
+            if (change.Table == "topics")
+            {
+                var topics = TopicStorage.LoadAllTopics(includeDeleted: true);
+                var topic = topics.FirstOrDefault(item =>
+                    string.Equals(item.ServerId, change.Id, StringComparison.OrdinalIgnoreCase));
+                ThrowIfRealtimeCompetesWithPendingMutation(
+                    change.Table, topic?.Id, change.Id, lastMutationId);
+                if (IsRealtimeEchoOrOld(topic?.Revision ?? 0, topic?.LastDeviceId,
+                    topic?.LastMutationId, revision, lastDeviceId, lastMutationId, localDeviceId, replayCurrent)) return;
+                if (deleted)
+                {
+                    topic ??= new Topic { Id = BuildSyncedLocalId("topic", change.Id ?? Guid.NewGuid().ToString()), ServerId = change.Id };
+                    topic.DeletedAt = ReadRealtimeString(row, "deleted_at");
+                    if (string.IsNullOrWhiteSpace(topic.DeletedAt)) topic.DeletedAt = DateTime.UtcNow.ToString("O");
+                    topic.Revision = revision;
+                    topic.LastDeviceId = lastDeviceId;
+                    topic.LastMutationId = lastMutationId;
+                    foreach (var child in buffers.Where(item => item.Value.Course.TopicId == topic.Id).ToList())
+                    {
+                        if (!CardSetStorage.DeleteSetById(child.Value.Course.Id)) throw new IOException("Không lưu được thay đổi xóa học phần từ server.");
+                        buffers.Remove(child.Key);
+                    }
+                    TopicStorage.SaveTopic(topic);
+                    return;
+                }
+                var name = ReadRequiredRealtimeString(row, "name", change.Key);
+                topic ??= new Topic
+                {
+                    Id = BuildSyncedLocalId("topic", change.Id ?? Guid.NewGuid().ToString()),
+                    ServerId = change.Id
+                };
+                topic.Title = name;
+                topic.DeletedAt = null;
+                topic.Revision = revision;
+                topic.LastDeviceId = lastDeviceId;
+                topic.LastMutationId = lastMutationId;
+                topic.LastSyncedHash = ComputeHash(topic.Title);
+                topic.CreatedAt = ReadRealtimeDate(row, "created_at") ?? topic.CreatedAt;
+                TopicStorage.SaveTopic(topic);
+                return;
+            }
+
+            if (change.Table == "courses")
+            {
+                var local = buffers.Values.FirstOrDefault(item =>
+                    string.Equals(item.Course.ServerId, change.Id, StringComparison.OrdinalIgnoreCase));
+                ThrowIfRealtimeCompetesWithPendingMutation(
+                    change.Table, local?.Course.Id, change.Id, lastMutationId);
+                if (IsRealtimeEchoOrOld(local?.Course.Revision ?? 0, local?.Course.LastDeviceId,
+                    local?.Course.LastMutationId, revision, lastDeviceId, lastMutationId, localDeviceId, replayCurrent)) return;
+                if (deleted)
+                {
+                    if (local != null)
+                    {
+                        if (!CardSetStorage.DeleteSetById(local.Course.Id ?? local.Course.FolderName)) throw new IOException("Không lưu được thay đổi xóa học phần từ server.");
+                        if (!string.IsNullOrWhiteSpace(change.Id)) buffers.Remove(change.Id);
+                    }
+                    return;
+                }
+                var title = ReadRequiredRealtimeString(row, "title", change.Key);
+                var topicServerId = ReadRealtimeString(row, "topic_id");
+                var parent = string.IsNullOrWhiteSpace(topicServerId) ? null : TopicStorage.LoadAllTopics(includeDeleted: true).FirstOrDefault(topic =>
+                    string.Equals(topic.ServerId, topicServerId, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(topicServerId) && parent == null)
+                    throw new InvalidDataException($"Course {change.Id} references a topic not downloaded yet.");
+                if (!string.IsNullOrWhiteSpace(parent?.DeletedAt))
+                {
+                    if (local != null)
+                    {
+                        if (!CardSetStorage.DeleteSetById(local.Course.Id)) throw new IOException("Không lưu được thay đổi xóa học phần từ server.");
+                        buffers.Remove(change.Id!);
+                    }
+                    return;
+                }
+                if (local == null)
+                {
+                    var course = new CardSet
+                    {
+                        Id = BuildSyncedLocalId("set", change.Id ?? Guid.NewGuid().ToString()),
+                        ServerId = change.Id,
+                        Items = new List<CardItem>()
+                    };
+                    local = new RealtimeCourseBuffer { Course = course, Cards = course.Items };
+                    if (!string.IsNullOrWhiteSpace(change.Id)) buffers[change.Id] = local;
+                }
+                local.Course.Title = title;
+                local.Course.Description = ReadRealtimeString(row, "description");
+                local.Course.Language = ReadRealtimeString(row, "language_name");
+                local.Course.LanguageCode = ReadRealtimeString(row, "language_code");
+                local.Course.IsFavorite = ReadRealtimeBool(row, "is_favorite");
+                local.Course.IsArchived = ReadRealtimeBool(row, "is_archived");
+                local.Course.TopicId = parent?.Id;
+                local.Course.Revision = revision;
+                local.Course.LastDeviceId = lastDeviceId;
+                local.Course.LastMutationId = lastMutationId;
+                local.Course.LastSyncedHash = CourseHash(local.Course);
+                local.Course.SyncOrigin = "remote";
+                local.Course.HasLocalNameConflict = false;
+                local.Course.CreatedAt = ReadRealtimeDate(row, "created_at") ?? local.Course.CreatedAt;
+                local.Dirty = true;
+                return;
+            }
+
+            if (change.Table == "cards")
+            {
+                var courseServerId = ReadRealtimeString(row, "course_id");
+                if (string.IsNullOrWhiteSpace(courseServerId) && deleted)
+                    courseServerId = buffers.FirstOrDefault(pair => pair.Value.Cards.Any(card => card.Id == change.Id)).Key ?? "";
+                if (!buffers.TryGetValue(courseServerId, out var buffer))
+                {
+                    // A course tombstone is ordered before its descendant
+                    // tombstones in the same batch. Once the parent folder is
+                    // gone, a deleted child is already reflected locally.
+                    if (deleted) return;
+                    throw new InvalidDataException($"Payload {change.Key} tham chiếu course chưa có local.");
+                }
+                var card = buffer.Cards.FirstOrDefault(item =>
+                    string.Equals(item.Id, change.Id, StringComparison.OrdinalIgnoreCase));
+                ThrowIfRealtimeCompetesWithPendingMutation(
+                    change.Table, card?.Id, change.Id, lastMutationId);
+                if (IsRealtimeEchoOrOld(card?.Revision ?? 0, card?.LastDeviceId,
+                    card?.LastMutationId, revision, lastDeviceId, lastMutationId, localDeviceId, replayCurrent)) return;
+                if (deleted)
+                {
+                    if (card != null)
+                    {
+                        buffer.Cards.Remove(card);
+                        buffer.Dirty = true;
+                    }
+                    return;
+                }
+                card ??= new CardItem { Id = change.Id ?? Guid.NewGuid().ToString() };
+                if (!buffer.Cards.Contains(card)) buffer.Cards.Add(card);
+                card.Term = ReadRequiredRealtimeString(row, "term", change.Key);
+                card.Definition = ReadRequiredRealtimeString(row, "definition", change.Key);
+                card.Pinyin = NullIfEmpty(ReadRealtimeString(row, "pronunciation"));
+                card.IsStarred = ReadRealtimeBool(row, "is_favorite");
+                card.IsHidden = ReadRealtimeBool(row, "is_hidden");
+                card.RawText = NullIfEmpty(ReadRealtimeString(row, "raw_text"));
+                card.InputFormat = NullIfEmpty(ReadRealtimeString(row, "input_format"));
+                card.ExtraMeaning = NullIfEmpty(ReadRealtimeString(row, "extra_meaning"));
+                card.Note = NullIfEmpty(ReadRealtimeString(row, "note"));
+                card.ImagePath = NullIfEmpty(ReadRealtimeString(row, "image_path"));
+                card.AudioPath = NullIfEmpty(ReadRealtimeString(row, "audio_path"));
+                card.Position = ReadRealtimeInt(row, "position");
+                card.Revision = revision;
+                card.LastDeviceId = lastDeviceId;
+                card.LastMutationId = lastMutationId;
+                card.LastSyncedHash = CardHash(card);
+                buffer.Dirty = true;
+                return;
+            }
+
+            if (change.Table == "review_states")
+            {
+                var cardId = ReadRequiredRealtimeString(row, "card_id", change.Key);
+                var pair = buffers.Values
+                    .Select(buffer => (Buffer: buffer, Card: buffer.Cards.FirstOrDefault(card =>
+                        string.Equals(card.Id, cardId, StringComparison.OrdinalIgnoreCase))))
+                    .FirstOrDefault(item => item.Card != null);
+                if (pair.Card == null || pair.Buffer == null)
+                {
+                    if (deleted) return;
+                    throw new InvalidDataException($"Payload {change.Key} tham chiếu card chưa có local.");
+                }
+                var card = pair.Card;
+                ThrowIfRealtimeCompetesWithPendingMutation(
+                    change.Table, card.Id, change.Id, lastMutationId);
+                if (IsRealtimeEchoOrOld(card.SrsRevision, card.SrsLastDeviceId,
+                    card.SrsLastMutationId, revision, lastDeviceId, lastMutationId, localDeviceId, replayCurrent)) return;
+                if (deleted)
+                {
+                    SpacedRepetitionService.ClearSrs(card);
+                }
+                else
+                {
+                    card.SrsLevel = ReadRealtimeInt(row, "level");
+                    card.SrsEaseFactor = ReadRealtimeDouble(row, "ease_factor", 2.5);
+                    card.SrsIntervalDays = ReadRealtimeInt(row, "interval_days");
+                    card.SrsReviewCount = ReadRealtimeInt(row, "repetition_count");
+                    card.SrsCorrectCount = ReadRealtimeInt(row, "correct_count");
+                    card.SrsLapseCount = ReadRealtimeInt(row, "wrong_count");
+                    card.SrsLastReviewedAt = NullIfEmpty(ReadRealtimeString(row, "last_reviewed_at"));
+                    card.SrsDueDate = NullIfEmpty(ReadRealtimeString(row, "next_review_at"));
+                }
+                card.SrsRevision = revision;
+                card.SrsLastDeviceId = lastDeviceId;
+                card.SrsLastMutationId = lastMutationId;
+                pair.Buffer.Dirty = true;
+                return;
+            }
+
+            if (change.Table == "card_examples")
+            {
+                var cardId = ReadRequiredRealtimeString(row, "card_id", change.Key);
+                var buffer = buffers.Values.FirstOrDefault(item => item.Cards.Any(card => card.Id == cardId));
+                if (buffer == null)
+                {
+                    if (deleted) return;
+                    throw new InvalidDataException($"Example {change.Id} references a card not downloaded yet.");
+                }
+                RemoteCardExampleStore.Apply(buffer.Course, row, deleted);
+                return;
+            }
+
+            throw new InvalidDataException($"Bảng Realtime không hỗ trợ: {change.Table}");
+        }
+
+        private void ThrowIfRealtimeCompetesWithPendingMutation(
+            string table,
+            string? localEntityId,
+            string? remoteId,
+            string? remoteMutationId)
+        {
+            List<SyncMutation> pending;
+            lock (_syncV2QueueLock)
+            {
+                var auth = SettingsService.Load().Auth;
+                pending = auth?.PendingMutations?.ToList()
+                          ?? new List<SyncMutation>();
+                if (auth?.DeadLetterMutations != null)
+                {
+                    pending.AddRange(auth.DeadLetterMutations.Where(mutation =>
+                        !mutation.LastError.StartsWith("resolved-remote-wins:", StringComparison.OrdinalIgnoreCase) &&
+                        mutation.LastError.Contains("sync conflict", StringComparison.OrdinalIgnoreCase)));
+                }
+            }
+            var matches = pending.Any(mutation =>
+                string.Equals(mutation.Table, table, StringComparison.OrdinalIgnoreCase) &&
+                ((!string.IsNullOrWhiteSpace(remoteMutationId) &&
+                  string.Equals(mutation.MutationId, remoteMutationId, StringComparison.OrdinalIgnoreCase)) ||
+                 (!string.IsNullOrWhiteSpace(localEntityId) &&
+                  (string.Equals(mutation.EntityId, localEntityId, StringComparison.OrdinalIgnoreCase) ||
+                   mutation.EntityId.StartsWith(localEntityId + ":", StringComparison.OrdinalIgnoreCase))) ||
+                 (!string.IsNullOrWhiteSpace(remoteId) &&
+                  string.Equals(mutation.RemoteId, remoteId, StringComparison.OrdinalIgnoreCase))));
+            if (matches)
+                throw new IOException($"Payload {table}/{remoteId} đang cạnh tranh với mutation local chưa ACK.");
+        }
+
+        private static bool IsRealtimeEchoOrOld(
+            long localRevision,
+            string? localDeviceId,
+            string? localMutationId,
+            long remoteRevision,
+            string? remoteDeviceId,
+            string? remoteMutationId,
+            string thisDeviceId, bool replayCurrent = false)
+        {
+            if (replayCurrent && remoteRevision > 0 && remoteRevision == localRevision) return false;
+            if (remoteRevision > 0 && remoteRevision <= localRevision) return true;
+            return !string.IsNullOrWhiteSpace(remoteMutationId) &&
+                   string.Equals(remoteDeviceId, thisDeviceId, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(localDeviceId, remoteDeviceId, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(localMutationId, remoteMutationId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ReadRequiredRealtimeString(JsonElement row, string name, string key)
+        {
+            var value = ReadRealtimeString(row, name);
+            if (string.IsNullOrWhiteSpace(value))
+                throw new InvalidDataException($"Payload {key} thiếu trường bắt buộc {name}.");
+            return value;
+        }
+
+        private static string ReadRealtimeString(JsonElement row, string name) =>
+            row.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+                ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.ToString()
+                : "";
+
+        private static int ReadRealtimeInt(JsonElement row, string name) =>
+            row.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
+
+        private static long ReadRealtimeInt64(JsonElement row, string name) =>
+            row.TryGetProperty(name, out var value) && value.TryGetInt64(out var result) ? result : 0;
+
+        private static double ReadRealtimeDouble(JsonElement row, string name, double fallback) =>
+            row.TryGetProperty(name, out var value) && value.TryGetDouble(out var result) ? result : fallback;
+
+        private static bool ReadRealtimeBool(JsonElement row, string name) =>
+            row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+        private static DateTime? ReadRealtimeDate(JsonElement row, string name) =>
+            DateTime.TryParse(ReadRealtimeString(row, name), CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out var value) ? value.ToLocalTime() : null;
+
+        private static string? NullIfEmpty(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value;
+
+        private Task RunRealtimeDeltaCatchUpAsync(CancellationToken cancellationToken) =>
+            PullAccountChangesAsync(cancellationToken);
+
+        /* Legacy REST-after-WebSocket implementation retained below for
+           comparison only. Sync v2 applies record/old_record directly.
+        private async Task RefreshAfterRemoteChangeLegacyAsync()
         {
             if (Interlocked.Exchange(ref _remoteRefreshScheduled, 1) != 0) return;
             try
@@ -688,6 +1263,7 @@ namespace TocflQuiz.Services
             }
         }
 
+        */
         private (CardSet? course, List<CardItem> localCards, CardItem? card) FindLocalCardById(string cardId)
         {
             var courses = CardSetStorage.LoadAllSetsSafe();

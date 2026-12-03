@@ -158,7 +158,7 @@ namespace TocflQuiz.Services
         public string ContextNote { get; set; } = "";
     }
 
-    public static class GeminiService
+    public static partial class GeminiService
     {
         private const string DefaultImageModel = "gemini-3.1-flash-image";
 
@@ -522,11 +522,22 @@ Giá trị pronunciation chỉ chứa phiên âm IPA Anh-Mỹ chuẩn, đặt tr
             var difficultyKey = NormalizeWritingDifficultyKey(difficulty);
             var difficultyLabel = WritingDifficultyLabel(difficultyKey);
             var difficultyInstruction = WritingDifficultyInstruction(difficultyKey);
-            var count = Math.Max(3, Math.Min(8, sentenceCount));
+            var requestedCount = Math.Max(3, Math.Min(8, sentenceCount));
             var sourceWords = (vocabulary ?? Enumerable.Empty<CardItem>())
                 .Where(x => !string.IsNullOrWhiteSpace(x.Term))
                 .ToList();
-            var words = SampleVocabulary(sourceWords, 90);
+            // Advanced deliberately receives the complete course vocabulary.
+            // Basic/hard get a fresh randomized subset on every generation.
+            var vocabularyLimit = difficultyKey switch
+            {
+                "hard" => 14,
+                "advanced" => int.MaxValue,
+                _ => 8
+            };
+            var words = SampleVocabulary(sourceWords, vocabularyLimit);
+            var count = difficultyKey == "advanced"
+                ? Math.Max(requestedCount, (int)Math.Ceiling(words.Count / 4d))
+                : requestedCount;
 
             var webContext = await FetchWebSearchContextAsync(
                 BuildWritingSearchQuery(set, words, topic, targetLanguageName),
@@ -555,11 +566,12 @@ Giá trị pronunciation chỉ chứa phiên âm IPA Anh-Mỹ chuẩn, đặt tr
             result.TargetText = (result.TargetText ?? "").Trim();
             result.ContextNote = (result.ContextNote ?? "").Trim();
             result.UsedVocabulary ??= new List<string>();
+            var usedVocabularyLimit = difficultyKey == "advanced" ? int.MaxValue : 18;
             result.UsedVocabulary = result.UsedVocabulary
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(18)
+                .Take(usedVocabularyLimit)
                 .ToList();
 
             if (string.IsNullOrWhiteSpace(result.VietnameseText) || string.IsNullOrWhiteSpace(result.TargetText))
@@ -993,8 +1005,13 @@ Output schema:
                 .ToList();
 
             var vocabJson = JsonSerializer.Serialize(words, JsonOptions);
-            var minVocabularyUse = Math.Min(words.Count, Math.Max(3, (int)Math.Ceiling(sentenceCount * 0.8)));
-            var maxVocabularyUse = Math.Min(words.Count, Math.Max(minVocabularyUse, sentenceCount + 3));
+            var useEveryProvidedWord = string.Equals(difficultyLabel, "Nâng cao", StringComparison.OrdinalIgnoreCase);
+            var minVocabularyUse = useEveryProvidedWord
+                ? words.Count
+                : Math.Min(words.Count, Math.Max(3, (int)Math.Ceiling(sentenceCount * 0.8)));
+            var maxVocabularyUse = useEveryProvidedWord
+                ? words.Count
+                : Math.Min(words.Count, Math.Max(minVocabularyUse, sentenceCount + 3));
             var source = string.IsNullOrWhiteSpace(topic)
                 ? FirstNonEmpty(set?.Title, "daily communication")
                 : topic.Trim();
@@ -1036,6 +1053,7 @@ Hard requirements:
 - The topic must be realistic and useful for daily communication, work, study, errands, light news, or practical life.
 - Avoid generic AI-sounding filler, slogans, motivational fluff, and overly formal writing unless the topic requires formality.
 - The vocabulary list is randomly sampled from the course for this generation. If vocabulary is available, choose about {{minVocabularyUse}} to {{maxVocabularyUse}} different terms/phrases from varied positions in the list.
+- At Advanced difficulty, the provided list is the full course vocabulary: use every provided term naturally and include every used term in "usedVocabulary".
 - Prefer a fresh mix of course vocabulary; do not keep reusing the same familiar few words when many alternatives are available.
 - Use course vocabulary naturally in the target-language paragraph. Do not stuff too many words into one paragraph.
 - The Vietnamese source paragraph must preserve the same meaning so the learner can translate/rewrite it accurately.

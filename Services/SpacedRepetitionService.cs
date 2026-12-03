@@ -8,7 +8,7 @@ namespace TocflQuiz.Services
 {
     public static class SpacedRepetitionService
     {
-        private static readonly double[] LevelDays = { 0.2, 1, 3, 7, 14, 30, 90, 180 };
+        private static readonly int[] LevelDays = { 1, 2, 4, 7, 15, 30, 60, 120 };
 
         public static bool ApplyReview(CardSet? set, string? cardKey, bool correct, DateTime? now = null)
             => ApplyReview(set, cardKey, correct ? FlashcardReviewResult.Good : FlashcardReviewResult.Again, now);
@@ -28,6 +28,11 @@ namespace TocflQuiz.Services
                 return false;
 
             SaveVocabularyAndStudyCopies(set, item, cardKey);
+            SupabaseSyncService.Instance.NotifyLocalReview(
+                set,
+                item,
+                result,
+                ParseDate(item.SrsLastReviewedAt) ?? now ?? DateTime.Now);
             return true;
         }
 
@@ -45,33 +50,44 @@ namespace TocflQuiz.Services
 
             item.SrsLastReviewedAt = reviewedAt.ToString("O", CultureInfo.InvariantCulture);
             item.SrsReviewCount = Math.Max(0, item.SrsReviewCount) + 1;
+            item.SrsEaseFactor = Math.Max(1.3, item.SrsEaseFactor <= 0 ? 2.5 : item.SrsEaseFactor);
 
-            var currentLevel = Math.Max(0, Math.Min(item.SrsLevel, LevelDays.Length - 1));
+            var currentLevel = Math.Max(0, Math.Min(item.SrsLevel, LevelDays.Length));
             int nextLevel;
 
             if (result == FlashcardReviewResult.Again)
             {
                 nextLevel = 0;
                 item.SrsLapseCount = Math.Max(0, item.SrsLapseCount) + 1;
+                item.SrsIntervalDays = 0;
+                item.SrsEaseFactor = Math.Max(1.3, item.SrsEaseFactor - 0.20);
             }
             else
             {
-                nextLevel = result == FlashcardReviewResult.Hard
-                    ? currentLevel
-                    : Math.Min(LevelDays.Length - 1, currentLevel + 1);
+                item.SrsCorrectCount = Math.Max(0, item.SrsCorrectCount) + 1;
+                if (result == FlashcardReviewResult.Hard)
+                {
+                    nextLevel = Math.Max(1, currentLevel);
+                    item.SrsIntervalDays = Math.Max(
+                        1,
+                        (int)Math.Round(Math.Max(1, item.SrsIntervalDays) * 1.2));
+                    item.SrsEaseFactor = Math.Max(1.3, item.SrsEaseFactor - 0.15);
+                }
+                else
+                {
+                    nextLevel = Math.Min(LevelDays.Length, currentLevel +
+                        (result == FlashcardReviewResult.Easy ? 2 : 1));
+                    item.SrsIntervalDays = LevelDays[nextLevel - 1];
+                    if (result == FlashcardReviewResult.Easy)
+                        item.SrsEaseFactor += 0.15;
+                }
             }
 
             item.SrsLevel = nextLevel;
 
-            var modifier = result == FlashcardReviewResult.Hard
-                ? 0.8
-                : result == FlashcardReviewResult.Easy ? 1.5 : 1.0;
-            var dueAfterDays = result == FlashcardReviewResult.Again
-                ? 0
-                : Math.Max(0.1, LevelDays[nextLevel] * modifier);
-
-            item.SrsDueDate = reviewedAt
-                .AddDays(dueAfterDays)
+            item.SrsDueDate = (result == FlashcardReviewResult.Again
+                    ? reviewedAt.AddMinutes(10)
+                    : reviewedAt.AddDays(item.SrsIntervalDays))
                 .ToString("O", CultureInfo.InvariantCulture);
 
             return true;
@@ -100,6 +116,11 @@ namespace TocflQuiz.Services
                 return false;
 
             SaveVocabularyAndStudyCopies(set, item, cardKey);
+            SupabaseSyncService.Instance.NotifyLocalReview(
+                set,
+                item,
+                FlashcardReviewResult.Good,
+                ParseDate(item.SrsLastReviewedAt) ?? now ?? DateTime.Now);
             return true;
         }
 
@@ -198,6 +219,7 @@ namespace TocflQuiz.Services
                 : null;
             item.SrsReviewCount = Math.Max(0, reviewCount);
             item.SrsLapseCount = Math.Max(0, lapseCount);
+            item.SrsIntervalDays = level <= 0 ? 0 : LevelDays[Math.Min(level, LevelDays.Length) - 1];
         }
 
         public static void ClearSrs(CardItem? item)
@@ -210,6 +232,9 @@ namespace TocflQuiz.Services
             item.SrsLastReviewedAt = null;
             item.SrsReviewCount = 0;
             item.SrsLapseCount = 0;
+            item.SrsEaseFactor = 2.5;
+            item.SrsIntervalDays = 0;
+            item.SrsCorrectCount = 0;
         }
 
         public static void CopySrs(CardItem source, CardItem target)
@@ -219,6 +244,12 @@ namespace TocflQuiz.Services
             target.SrsLastReviewedAt = source.SrsLastReviewedAt;
             target.SrsReviewCount = source.SrsReviewCount;
             target.SrsLapseCount = source.SrsLapseCount;
+            target.SrsEaseFactor = source.SrsEaseFactor;
+            target.SrsIntervalDays = source.SrsIntervalDays;
+            target.SrsCorrectCount = source.SrsCorrectCount;
+            target.SrsRevision = source.SrsRevision;
+            target.SrsLastDeviceId = source.SrsLastDeviceId;
+            target.SrsLastMutationId = source.SrsLastMutationId;
         }
 
         private static bool IsDue(CardItem item, DateTime now)

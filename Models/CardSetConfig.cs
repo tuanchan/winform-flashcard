@@ -16,6 +16,12 @@ namespace TocflQuiz.Models
         public string? TopicId { get; set; }
         public string SyncOrigin { get; set; } = "local";
         public bool HasLocalNameConflict { get; set; }
+        public long Revision { get; set; }
+        public string? LastDeviceId { get; set; }
+        public string? LastMutationId { get; set; }
+        public string LastSyncedHash { get; set; } = "";
+        public bool IsFavorite { get; set; }
+        public bool IsArchived { get; set; }
         public string RelativeVocabPath { get; set; } = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.VocabsFileNameValue}";
         public string RelativeNotYetPath { get; set; } = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.NotYetFileNameValue}";
         public string RelativeAudioDir { get; set; } = $"{CardSetStorage.VocabsFolderNameValue}/{CardSetStorage.AudioFolderNameValue}";
