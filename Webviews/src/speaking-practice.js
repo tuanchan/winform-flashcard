@@ -473,6 +473,7 @@
         const item = messages[index];
         if (!item || item.role !== "ai") return;
         stopAudio();
+        pendingAutoPlayIndex = -1;
         const cachedUrl = audioCache.get(index);
         if (cachedUrl) {
             playAudioUrl(index, cachedUrl);
@@ -497,6 +498,8 @@
     }
 
     function toggleRecognition(index) {
+        pendingAutoPlayIndex = -1;
+        stopAudio();
         const selected = messages[index];
         const language = selected?.languageCode || targetInfo().languageCode || 'en-US';
         if (selected && window.LocalSpeechPractice && ['en', 'de', 'ja', 'zh', 'ko'].includes(language.toLowerCase().split('-')[0])) {
@@ -511,6 +514,7 @@
                 selected.pronunciationResult = result;
                 renderMessages();
                 setStatus('Đã chấm phát âm Pronunciada. Bấm micro để luyện lại.');
+                playNextAiAfterAnswer(index);
             });
             return;
         }
@@ -572,13 +576,15 @@
         setStatus(transcript ? "Đã nhận diện xong. Bạn có thể bấm micro để nói lại." : "Không nhận được giọng nói.");
         renderMessages();
         document.querySelector(`[data-speaking-index="${index}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-        if (item.score != null && item.score > 60) {
-            const nextAiIndex = messages.findIndex((message, messageIndex) =>
-                messageIndex > index && message.role === "ai");
-            if (nextAiIndex >= 0) {
-                setTimeout(() => playAi(nextAiIndex), 260);
-            }
-        }
+        playNextAiAfterAnswer(index);
+    }
+
+    function playNextAiAfterAnswer(index) {
+        if (!document.body.classList.contains('speaking-mode')) return;
+        const item = messages[index];
+        if (item?.score == null || item.score <= 73) return;
+        const next = messages.findIndex((message, position) => position > index && message.role === 'ai' && message.text);
+        if (next >= 0) playAi(next);
     }
 
     function stopRecognition() {
@@ -696,6 +702,7 @@
         audioSessionId = window.crypto?.randomUUID
             ? window.crypto.randomUUID()
             : `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+        pendingAutoPlayIndex = aiLines[0].index;
         aiLines.forEach(entry => {
             entry.item.audioStatus = "loading";
         });
@@ -806,10 +813,14 @@
             if (!data.sessionId || data.sessionId !== audioSessionId) return;
             const index = Number(data.index);
             if (messages[index]) messages[index].audioStatus = "failed";
-            if (pendingAutoPlayIndex === index) pendingAutoPlayIndex = -1;
+            if (pendingAutoPlayIndex === index) {
+                pendingAutoPlayIndex = -1;
+                setStatus('Chưa tạo được giọng đọc AI. Bấm loa để thử lại.');
+            }
             renderMessages();
         } else if (msg.action === "speakingAudioBatchDone") {
             if (!data.sessionId || data.sessionId !== audioSessionId) return;
+            if (audio || recordingIndex >= 0 || pendingAutoPlayIndex >= 0) return;
             const failed = messages.filter(item => item.role === 'ai' && item.audioStatus === 'failed').length;
             setStatus(failed ? `Chưa tạo được giọng đọc cho ${failed} câu AI. Bấm loa để thử lại.` : "Đã tạo xong giọng đọc AI. Bấm micro để bắt đầu luyện.");
         } else if (msg.action === "speakingAudio") {
