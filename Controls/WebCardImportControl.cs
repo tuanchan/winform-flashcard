@@ -96,6 +96,7 @@ namespace TocflQuiz.Controls
             _wv.BackColor = BackColor;
 
             Controls.Add(_wv);
+            FeatureLoadingPreview.Attach(_wv, FeaturePreviewLayout.Import);
 
             SetStyle(ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer |
@@ -154,7 +155,7 @@ namespace TocflQuiz.Controls
                 {
                     try
                     {
-                        _wv.BringToFront();
+                        // Loading preview owns z-order until the page has painted.
                         if (Visible && IsHandleCreated)
                             BeginInvoke(new Action(FocusEditor));
                     }

@@ -10,7 +10,7 @@ namespace TocflQuiz.Services;
 
 internal static class AppUpdateService
 {
-    internal const string Repository = "tuanchan/flashcards-winform-hybrid-webview";
+    internal const string Repository = "tuanchan/winform-flashcard";
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = true })
     { Timeout = TimeSpan.FromMinutes(30) };
     private static int checkedThisLaunch;

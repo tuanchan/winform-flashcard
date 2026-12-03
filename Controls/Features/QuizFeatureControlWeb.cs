@@ -54,6 +54,7 @@ namespace TocflQuiz.Controls.Features
             Dock = DockStyle.Fill;
 
             Controls.Add(_web);
+            TocflQuiz.Controls.FeatureLoadingPreview.Attach(_web, TocflQuiz.Controls.FeaturePreviewLayout.Quiz);
             _web.Dock = DockStyle.Fill;
 
             Load += async (_, __) => await InitAsync();

@@ -108,6 +108,7 @@ namespace TocflQuiz.Controls.Features
 
             _webView.Dock = DockStyle.Fill;
             Controls.Add(_webView);
+            TocflQuiz.Controls.FeatureLoadingPreview.Attach(_webView, TocflQuiz.Controls.FeaturePreviewLayout.Flashcards);
 
             _webView.NavigationCompleted += async (_, __) =>
             {

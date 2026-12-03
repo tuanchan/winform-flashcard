@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
     <AssemblyName>FlashCards</AssemblyName>
-    <Version>2.0.11</Version>
+    <Version>2.0.12</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="TestScraper\**" />
